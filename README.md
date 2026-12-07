@@ -33,6 +33,13 @@
 
 ## 快速开始
 
+克隆仓库：
+
+```bash
+git clone https://github.com/cenxuanshen/xxt-review-agent.git
+cd xxt-review-agent
+```
+
 ### 方式一：用打包好的程序（给不想装 Python 的人）
 
 1. 运行 `python build.py`（或双击 `build.bat`），产物在 `dist/XXT-Review-Agent.exe`
