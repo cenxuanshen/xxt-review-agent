@@ -10,8 +10,8 @@
 一个跑在**本地**的复习工具。不提交答案、不碰正在进行的考试，题目和答题记录都只存在你自己电脑上。
 
 <!-- 截图：
-<!-- ![界面预览](<img width="2552" height="1354" alt="image" src="https://github.com/user-attachments/assets/a8015816-8942-4640-91fc-b3a85742fd5f" />
-) -->
+[界面预览](<img width="2552" height="1354" alt="image" src="https://github.com/user-attachments/assets/a8015816-8942-4640-91fc-b3a85742fd5f" />
+)
 
 ---
 
