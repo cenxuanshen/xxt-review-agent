@@ -9,11 +9,9 @@
 
 一个跑在**本地**的复习工具。不提交答案、不碰正在进行的考试，题目和答题记录都只存在你自己电脑上。
 
- 截图：
-<img width="2552" height="1354" alt="image" src="https://github.com/user-attachments/assets/a8015816-8942-4640-91fc-b3a85742fd5f" />
+![界面预览](https://github.com/user-attachments/assets/a8015816-8942-4640-91fc-b3a85742fd5f)
 
-
-
+---
 
 ## 功能
 
@@ -29,6 +27,60 @@
 | **资料出题** | 支持从 PDF / Word / PPT / TXT 课程资料生成练习题 |
 | **导出** | 题库可导出 JSON（完整备份）或 CSV（Excel 直接打开） |
 | **单文件分发** | 一条命令打包成 exe，双击即用，数据落在 exe 旁边 |
+
+---
+
+## 零基础快速部署
+
+> 不想看后面的文档？下面两种方式选一个，几分钟就能跑起来。
+
+### 方式 A：把链接丢给 AI 助手，让它带你做
+
+豆包、DeepSeek、Kimi、ChatGPT、通义任意一个都行。把下面整段复制发给它：
+
+```text
+我要在自己电脑上运行这个开源项目：
+https://github.com/cenxuanshen/xxt-review-agent
+
+项目情况：Python + Flask + SQLite 的本地网页应用，入口是 agent.py，
+依赖写在 requirements.txt，启动脚本是 start.bat（Windows）。
+
+我的电脑：Windows，没装过 Python。
+请一步一步带我跑起来，要求：
+1. 每一步只给一条可以直接复制的命令，并说清在哪执行（PowerShell 还是浏览器）
+2. 先帮我确认有没有 Python，没有就告诉我从 python.org 下载哪个版本、安装时怎么勾选
+3. 装完怎么启动、浏览器该打开哪个地址
+4. 最后列出 3 个最常见的报错和对应的解决办法（比如端口被占用、依赖装不上）
+
+注意：不要让我部署到公网服务器。这个工具要读取我自己的学习通登录 Cookie，
+只能在本机运行。
+```
+
+拿到步骤后照着做就行。**但要说清楚一点**：AI 只能给你操作步骤，不能远程替你操作电脑，最后点几下还是得你自己来。
+
+### 方式 B：复制一行命令直接跑
+
+**Windows（PowerShell）**，已装 Git 的话：
+
+```powershell
+git clone https://github.com/cenxuanshen/xxt-review-agent.git; cd xxt-review-agent; .\start.bat
+```
+
+没装 Git 也能用，直接下载 zip 运行：
+
+```powershell
+$z="$env:TEMP\xxt.zip"; irm https://github.com/cenxuanshen/xxt-review-agent/archive/refs/heads/main.zip -OutFile $z; Expand-Archive $z "$env:TEMP\xxt" -Force; cd "$env:TEMP\xxt\xxt-review-agent-main"; .\start.bat
+```
+
+**macOS / Linux**：
+
+```bash
+git clone https://github.com/cenxuanshen/xxt-review-agent.git && cd xxt-review-agent && chmod +x start.sh && ./start.sh
+```
+
+启动脚本会自动检查 Python 版本、缺什么依赖装什么，第一次跑可能要一两分钟。成功后浏览器会打开 `http://127.0.0.1:8765`。
+
+> 想给别人一个不用装 Python 的版本？参考下面的「方式一」自己打一个 exe，或者直接看 [Releases](https://github.com/cenxuanshen/xxt-review-agent/releases) 有没有现成的。
 
 ---
 
