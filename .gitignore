@@ -1,0 +1,30 @@
+# ===== 本地数据（务必不要提交）=====
+# 题库、题目配图、下载的课程资料都含课程内容，属于个人数据
+# 程序首次运行会自动创建，无需纳入版本控制
+data/
+
+# ===== 打包产物 =====
+dist/
+build/
+*.spec
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+
+# ===== 编辑器 / 系统 =====
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== 临时文件 =====
+*.log
+*.tmp

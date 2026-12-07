@@ -1,0 +1,1109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>学习通复习 Agent</title>
+<style>
+  :root {
+    --bg: #f6f7fb;
+    --bg-glow: #e8ecff;
+    --card: #ffffff;
+    --card-2: #f9fafd;
+    --line: #e5e8f0;
+    --line-strong: #d3d9e6;
+    --text: #161a23;
+    --text-2: #3d4557;
+    --muted: #6d7688;
+    --primary: #4f46e5;
+    --primary-2: #7c6cf6;
+    --primary-soft: #eef1ff;
+    --primary-line: #ccd4ff;
+    --ok: #0f7b55;
+    --ok-soft: #e7f8f0;
+    --ok-line: #a9e5c9;
+    --bad: #bf3b32;
+    --bad-soft: #fdeeed;
+    --bad-line: #f4c3bd;
+    --warn: #8a5d00;
+    --warn-soft: #fff8e5;
+    --warn-line: #f0d894;
+    --shadow-sm: 0 1px 2px rgba(17, 24, 39, .04), 0 4px 14px rgba(17, 24, 39, .04);
+    --shadow-md: 0 8px 24px rgba(17, 24, 39, .07), 0 2px 6px rgba(17, 24, 39, .04);
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1117;
+      --bg-glow: #171c2b;
+      --card: #161a23;
+      --card-2: #1b2029;
+      --line: #262c38;
+      --line-strong: #364052;
+      --text: #e9edf6;
+      --text-2: #c2cadb;
+      --muted: #8b93a6;
+      --primary: #8b8cf7;
+      --primary-2: #a78bfa;
+      --primary-soft: #1c2140;
+      --primary-line: #3a4180;
+      --ok: #4ade80;
+      --ok-soft: #10241b;
+      --ok-line: #1f5c3d;
+      --bad: #f87171;
+      --bad-soft: #2a1617;
+      --bad-line: #63292b;
+      --warn: #fbbf24;
+      --warn-soft: #2a2210;
+      --warn-line: #5a4a1c;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, .35);
+      --shadow-md: 0 10px 30px rgba(0, 0, 0, .45);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background:
+      radial-gradient(900px 420px at 12% -8%, var(--bg-glow), transparent 62%),
+      radial-gradient(700px 380px at 92% -14%, var(--bg-glow), transparent 58%),
+      var(--bg);
+    background-attachment: fixed;
+    color: var(--text);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  header {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 30px 24px 6px;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .logo {
+    width: 46px; height: 46px; flex: 0 0 auto;
+    border-radius: 13px;
+    background: linear-gradient(135deg, var(--primary), var(--primary-2));
+    display: grid; place-items: center;
+    box-shadow: 0 8px 20px rgba(79, 70, 229, .28);
+  }
+  .logo svg { width: 25px; height: 25px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  h1 { font-size: 19px; margin: 0 0 3px; letter-spacing: -.01em; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0; max-width: 640px; }
+  nav {
+    max-width: 1040px; margin: 0 auto;
+    display: flex; gap: 6px; padding: 16px 24px 0; flex-wrap: wrap;
+  }
+  nav button {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    padding: 9px 15px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    transition: background .18s ease, color .18s ease;
+  }
+  nav button:hover { background: var(--primary-soft); color: var(--primary); }
+  nav button.active {
+    background: linear-gradient(135deg, var(--primary), var(--primary-2));
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(79, 70, 229, .26);
+  }
+  main { padding: 18px 24px 80px; max-width: 1040px; margin: 0 auto; }
+  section { display: none; }
+  section.active { display: block; animation: fade .22s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 22px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow-sm);
+    transition: box-shadow .2s ease;
+  }
+  .card:hover { box-shadow: var(--shadow-md); }
+  .card h2 {
+    font-size: 16px; margin: 0 0 14px;
+    display: flex; align-items: center; gap: 9px;
+  }
+  .card h2::before {
+    content: ""; width: 4px; height: 15px; border-radius: 3px; flex: 0 0 auto;
+    background: linear-gradient(180deg, var(--primary), var(--primary-2));
+  }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin: 14px 0 6px; font-weight: 500; }
+  input[type=text], input[type=number], select, textarea {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font: inherit;
+    font-size: 14px;
+    background: var(--card-2);
+    color: var(--text);
+    transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
+  }
+  input[type=text]:focus, input[type=number]:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--primary);
+    background: var(--card);
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, .16);
+  }
+  textarea {
+    min-height: 110px; resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px;
+  }
+  button.primary, a.primary {
+    background: linear-gradient(135deg, var(--primary), var(--primary-2));
+    color: #fff; border: 1px solid transparent;
+    padding: 10px 20px; border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 600;
+    transition: transform .16s ease, box-shadow .16s ease;
+    box-shadow: 0 5px 16px rgba(79, 70, 229, .24);
+  }
+  button.primary:hover, a.primary:hover { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(79, 70, 229, .3); }
+  button.primary:active, a.primary:active { transform: translateY(0); }
+  button.ghost, a.ghost {
+    background: var(--card); color: var(--text-2); border: 1px solid var(--line);
+    padding: 10px 18px; border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 500;
+    transition: border-color .16s ease, background .16s ease, color .16s ease;
+  }
+  button.ghost:hover, a.ghost:hover { border-color: var(--line-strong); background: var(--card-2); color: var(--text); }
+  button:disabled { opacity: .5; cursor: not-allowed; transform: none !important; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 0; }
+  .row .fixed { flex: 0 0 auto; }
+  .note {
+    background: var(--primary-soft);
+    border: 1px solid var(--primary-line);
+    border-left: 3px solid var(--primary);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .note.warn {
+    background: var(--warn-soft); border-color: var(--warn-line);
+    border-left-color: #e0a800; color: var(--warn);
+  }
+  ol, ul { padding-left: 20px; font-size: 14px; }
+  li { margin: 5px 0; }
+  code {
+    background: var(--card-2); border: 1px solid var(--line);
+    padding: 1px 6px; border-radius: 5px; font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  .msg { font-size: 13px; margin-top: 10px; min-height: 20px; }
+  .msg.ok { color: var(--ok); }
+  .msg.bad { color: var(--bad); }
+  .progress { height: 6px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 14px 0; }
+  .progress > div {
+    height: 100%; width: 0;
+    background: linear-gradient(90deg, var(--primary), var(--primary-2));
+    transition: width .25s ease;
+  }
+  pre.log {
+    background: var(--card-2); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; font-size: 12px; max-height: 280px; overflow: auto; white-space: pre-wrap;
+    color: var(--text-2);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .stat {
+    position: relative; overflow: hidden;
+    background: linear-gradient(180deg, var(--card), var(--card-2));
+    border: 1px solid var(--line); border-radius: 12px; padding: 16px 16px 14px;
+  }
+  .stat::after {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: linear-gradient(180deg, var(--primary), var(--primary-2));
+  }
+  .stat b { display: block; font-size: 28px; line-height: 1.15; letter-spacing: -.02em; }
+  .stat span { color: var(--muted); font-size: 12.5px; }
+  .chapters {
+    max-height: 280px; overflow: auto;
+    border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px;
+    background: var(--card-2);
+  }
+  .chapters label {
+    margin: 2px 0; padding: 5px 6px; border-radius: 7px;
+    color: var(--text); font-size: 14px; transition: background .15s ease;
+  }
+  .chapters label:hover { background: var(--primary-soft); }
+  .quiz-head {
+    display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    font-size: 12.5px; color: var(--muted);
+  }
+  .stem {
+    font-size: 17.5px; font-weight: 600; line-height: 1.65;
+    margin: 14px 0 16px; letter-spacing: -.005em;
+  }
+  .opt {
+    display: flex; align-items: flex-start; gap: 9px;
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 11px 13px; margin: 8px 0; cursor: pointer; font-size: 14.5px;
+    background: var(--card-2);
+    transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+  }
+  .opt:hover { border-color: var(--primary); background: var(--primary-soft); }
+  .opt input { margin: 4px 0 0; flex: 0 0 auto; accent-color: var(--primary); }
+  .opt:has(input:checked) {
+    border-color: var(--primary); background: var(--primary-soft);
+    box-shadow: 0 0 0 1px var(--primary) inset;
+  }
+  .q-images { margin: 10px 0 4px; }
+  .q-images figure { margin: 0 0 10px; }
+  .q-images img {
+    max-width: 100%; max-height: 320px;
+    border: 1px solid var(--line); border-radius: 10px; cursor: zoom-in;
+    box-shadow: var(--shadow-sm);
+  }
+  .q-images img.zoomed { max-height: none; cursor: zoom-out; }
+  .feedback {
+    margin-top: 14px; padding: 12px 14px; border-radius: 10px; font-size: 14px;
+    border: 1px solid var(--line); font-weight: 500;
+  }
+  .feedback.ok { background: var(--ok-soft); color: var(--ok); border-color: var(--ok-line); }
+  .feedback.bad { background: var(--bad-soft); color: var(--bad); border-color: var(--bad-line); }
+  .tag {
+    display: inline-block; background: var(--card-2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 2px 8px; font-size: 12px; color: var(--muted);
+    margin-right: 6px; white-space: nowrap;
+  }
+  .tag.done { background: var(--ok-soft); border-color: var(--ok-line); color: var(--ok); }
+  .empty { color: var(--muted); font-size: 14px; padding: 24px 0; text-align: center; }
+  .explain {
+    margin-top: 12px; padding: 15px 17px;
+    border: 1px solid var(--primary-line); border-left: 3px solid var(--primary);
+    background: var(--primary-soft); border-radius: 10px;
+    font-size: 14px; white-space: pre-wrap; line-height: 1.78; color: var(--text-2);
+  }
+  .explain-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .explain-head b { color: var(--primary); font-size: 13.5px; }
+  .explain-head button { padding: 4px 10px; font-size: 12px; border-radius: 7px; }
+  .history { max-height: 400px; overflow: auto; }
+  .history-item {
+    border-bottom: 1px solid var(--line); padding: 12px 6px; font-size: 13px;
+    border-radius: 8px; transition: background .15s ease;
+  }
+  .history-item:hover { background: var(--card-2); }
+  .history-item:last-child { border-bottom: none; }
+  .history-item .h-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .history-item .h-stem { margin: 5px 0 3px; color: var(--text); line-height: 1.55; }
+  .history-item .h-meta { color: var(--muted); font-size: 12px; }
+
+  ::selection { background: rgba(99, 102, 241, .22); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--line-strong); border-radius: 99px;
+    border: 2px solid transparent; background-clip: content-box;
+  }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  @media (max-width: 720px) {
+    header, nav, main { padding-left: 16px; padding-right: 16px; }
+    header { padding-top: 22px; }
+    nav {
+      padding-top: 12px; overflow-x: auto; flex-wrap: nowrap;
+      scrollbar-width: none; -ms-overflow-style: none;
+    }
+    nav::-webkit-scrollbar { display: none; }
+    nav button { white-space: nowrap; padding: 8px 13px; font-size: 13.5px; }
+    main { padding-bottom: 56px; }
+    .card { padding: 18px 16px; }
+    .row { flex-direction: column; align-items: stretch; gap: 10px; }
+    .row .fixed { flex: 1 1 auto; }
+    .row .fixed > button, .row > button { width: 100%; }
+    .stem { font-size: 16px; }
+    .stat b { font-size: 24px; }
+    .history-item .h-meta { word-break: break-all; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v16H6.5A2.5 2.5 0 0 0 4 20.5z"/>
+        <path d="M8 7h8M8 11h5"/>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <h1>学习通复习 Agent</h1>
+      <div class="sub">把你有权限查看的作业题、章节测验题抓成本地题库，然后随机抽题考你。所有数据只保存在本机。</div>
+    </div>
+  </div>
+</header>
+
+<nav>
+  <button class="active" data-tab="connect">连接学习通</button>
+  <button data-tab="crawl">抓取题目</button>
+  <button data-tab="materials">课程资料</button>
+  <button data-tab="bank">题库概览</button>
+  <button data-tab="quiz">开始复习</button>
+  <button data-tab="wrong">错题本</button>
+</nav>
+
+<main>
+  <section id="connect" class="active">
+    <div class="card">
+      <h2>第一步：把已登录的学习通交给 Agent</h2>
+      <div class="note">
+        只抓取你本人账号有权查看、且已批阅或可回顾的作业 / 章节测验；不会提交答案，不会抓取正在进行的考试。
+      </div>
+      <ol>
+        <li>用 Chrome / Edge 打开 <code>https://i.chaoxing.com</code> 并登录。</li>
+        <li>按 <code>F12</code> 打开开发者工具，切到 <code>Network / 网络</code>，刷新页面。</li>
+        <li>点任意一个请求，在 <code>Headers / 标头</code> 里找到 <code>Request Headers</code> 下的 <code>Cookie</code>，复制整行。</li>
+        <li>粘贴到下面，点击“连接”。也可以装 Cookie-Editor 插件一键复制。</li>
+      </ol>
+      <label for="cookie">Cookie 字符串</label>
+      <textarea id="cookie" placeholder="例如：fid=xxxx; _uid=xxxx; vc3=xxxx; ..."></textarea>
+      <div class="row" style="margin-top:14px">
+        <button id="loginBtn" class="primary fixed">连接</button>
+        <button id="logoutBtn" class="ghost fixed">清除登录</button>
+        <span id="connectMsg" class="msg"></span>
+      </div>
+      <div id="accountBox" class="note" style="margin-top:12px; display:none"></div>
+      <div class="note warn" style="margin-top:12px">
+        Cookie 等同于你的登录凭证，不要发给别人，也不要贴到公开 issue 里。本工具只在当前进程内存中保存它。
+      </div>
+    </div>
+  </section>
+
+  <section id="crawl">
+    <div class="card">
+      <h2>第二步：选择课程和章节</h2>
+      <div class="row">
+        <div>
+          <label for="courseSelect">课程</label>
+          <select id="courseSelect"><option value="">请先连接学习通</option></select>
+        </div>
+        <div class="fixed" style="align-self:end">
+          <button id="refreshCourses" class="ghost">刷新课程</button>
+        </div>
+      </div>
+      <label>抓取来源</label>
+      <div class="row" id="sources" style="gap:16px">
+        <label class="fixed" style="margin:0"><input type="checkbox" value="chapter" checked> 章节测验</label>
+        <label class="fixed" style="margin:0"><input type="checkbox" value="homework" checked> 独立作业</label>
+        <label class="fixed" style="margin:0"><input type="checkbox" value="exam" checked> 考试回顾</label>
+        <label class="fixed" style="margin:0"><input type="checkbox" value="material" checked> 课程资料</label>
+      </div>
+      <label>章节（仅对“章节测验”生效，不选则抓全部）</label>
+      <div id="chapters" class="chapters"><div class="empty">选择课程后加载章节</div></div>
+      <div class="row" style="margin-top:14px">
+        <label class="fixed" style="margin:0; display:flex; align-items:center; gap:6px; color:var(--text)">
+          并发数 <input id="crawlWorkers" type="number" value="4" min="1" max="8" style="width:68px">（1=稳妥串行，越大越快；过高可能触发学习通风控）
+        </label>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button id="crawlBtn" class="primary fixed">开始抓取</button>
+        <span id="crawlMsg" class="msg"></span>
+      </div>
+      <div class="progress"><div id="crawlBar"></div></div>
+      <pre id="crawlLog" class="log">等待任务...</pre>
+    </div>
+  </section>
+
+  <section id="materials">
+    <div class="card">
+      <h2>资料文件</h2>
+      <div class="note">
+        这里会列出并下载老师放在课程“资料”里的文件，支持 TXT / Markdown / PDF / Word / PPT 的文本提取。
+        资料本身不会自动出题；如需从资料生成题目，请在下面配置任意 OpenAI 兼容的大模型接口。
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div><label for="materialCourse">课程筛选</label><select id="materialCourse"><option value="">全部课程</option></select></div>
+        <div class="fixed" style="align-self:end"><button id="refreshMaterials" class="ghost">刷新列表</button></div>
+      </div>
+      <div id="materialList" style="margin-top:14px"><div class="empty">暂无资料，先去“抓取题目”并勾选“课程资料”</div></div>
+    </div>
+    <div class="card">
+      <h2>从资料生成练习题（可选）</h2>
+      <div class="row">
+        <div><label for="llmBase">接口地址</label><input id="llmBase" type="text" placeholder="https://api.example.com/v1"></div>
+        <div><label for="llmModel">模型名</label><input id="llmModel" type="text" placeholder="gpt-4o-mini"></div>
+      </div>
+      <label for="llmKey">API Key（只保存在当前进程内存）</label>
+      <input id="llmKey" type="text" placeholder="sk-...">
+      <div class="row" style="margin-top:14px">
+        <button id="saveLlm" class="ghost fixed">保存配置</button>
+        <button id="genFromMaterials" class="primary fixed">从资料生成题目</button>
+        <span id="llmMsg" class="msg"></span>
+      </div>
+    </div>
+  </section>
+
+  <section id="bank">
+    <div class="card">
+      <h2>题库统计</h2>
+      <div class="stats">
+        <div class="stat"><b id="statTotal">0</b><span>题目总数</span></div>
+        <div class="stat"><b id="statAnswer">0</b><span>带答案</span></div>
+        <div class="stat"><b id="statDone">0</b><span>已经做过</span></div>
+        <div class="stat"><b id="statWrong">0</b><span>错过至少一次</span></div>
+        <div class="stat"><b id="statMaterials">0</b><span>资料文件</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>导出题库</h2>
+      <div class="note">导出全部题目与答案。<b>JSON</b> 是完整备份（可再导入其他工具），<b>CSV</b> 可用 Excel / WPS 打开查看。</div>
+      <div class="row" style="margin-top:12px">
+        <a id="exportJson" class="primary fixed" href="/api/export?format=json" style="text-decoration:none; text-align:center">导出 JSON</a>
+        <a id="exportCsv" class="ghost fixed" href="/api/export?format=csv" style="text-decoration:none; text-align:center">导出 CSV</a>
+      </div>
+    </div>
+    <div class="card">
+      <h2>答题记录（做过哪些题）</h2>
+      <div class="note">每次提交答案都会记下来：题目、你选的答案、对错和时间。错题本就是从这里筛出来的。</div>
+      <div id="historyList" class="history" style="margin-top:12px"><div class="empty">还没有答题记录</div></div>
+      <button id="clearHistoryBtn" class="ghost" style="margin-top:10px">清空答题记录</button>
+    </div>
+    <div class="card">
+      <h2>按课程分布</h2>
+      <ul id="courseStats"><li class="empty">暂无数据</li></ul>
+      <button id="clearBtn" class="ghost" style="margin-top:10px">清空本地题库</button>
+    </div>
+  </section>
+
+  <section id="quiz">
+    <div class="card">
+      <h2>随机抽题考我</h2>
+      <div class="row">
+        <div><label for="quizCourse">课程</label><select id="quizCourse"><option value="">全部课程</option></select></div>
+        <div><label for="quizChapter">章节</label><input id="quizChapter" type="text" placeholder="留空=全部章节"></div>
+        <div><label for="quizLimit">题数</label><input id="quizLimit" type="number" value="20" min="1" max="200"></div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button id="quizStart" class="primary fixed">开始复习</button>
+        <span id="quizMsg" class="msg"></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="fixed" style="margin:0; display:flex; align-items:center; gap:6px; color:var(--text)">
+          <input type="checkbox" id="quizAutoNext" checked style="width:auto"> 答完自动下一题
+        </label>
+        <label class="fixed" style="margin:0; display:flex; align-items:center; gap:6px; color:var(--text)">
+          停留 <input id="quizAutoDelay" type="number" value="1.5" min="0.3" max="10" step="0.1" style="width:72px"> 秒
+        </label>
+        <label class="fixed" style="margin:0; display:flex; align-items:center; gap:6px; color:var(--text)">
+          <input type="checkbox" id="quizUndone" style="width:auto"> 只抽没做过的
+        </label>
+      </div>
+      <div id="quizArea" style="margin-top:18px; display:none">
+        <div class="quiz-head"><span id="quizProgress"></span><span id="quizType"></span></div>
+        <div id="quizStem" class="stem"></div>
+        <div id="quizOptions"></div>
+        <div class="row" style="margin-top:16px">
+          <button id="quizPrev" class="ghost fixed" style="display:none">← 上一题</button>
+          <button id="quizSubmit" class="primary fixed">提交答案</button>
+          <button id="quizReveal" class="ghost fixed">查看答案</button>
+          <button id="quizExplain" class="ghost fixed">AI 解析</button>
+          <button id="quizNext" class="ghost fixed">下一题 →</button>
+        </div>
+        <div id="quizFeedback" class="feedback" style="display:none"></div>
+        <div id="quizExplainBox" class="explain" style="display:none"></div>
+      </div>
+      <div id="quizEmpty" class="empty" style="display:none">题库里还没有题，先去“抓取题目”吧。</div>
+    </div>
+    <div class="card">
+      <h2>AI 解析接口设置</h2>
+      <div class="note">
+        任意 OpenAI 兼容的 <code>/v1/chat/completions</code> 接口都可以。配置只保存在当前进程内存，重启后需重新填写。
+        <span id="quizLlmStatus" class="tag">未配置</span>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div><label for="quizLlmBase">接口地址（到 /v1 即可）</label><input id="quizLlmBase" type="text" placeholder="https://api.example.com/v1"></div>
+        <div><label for="quizLlmModel">模型名</label><input id="quizLlmModel" type="text" placeholder="gpt-4o-mini"></div>
+      </div>
+      <label for="quizLlmKey">API Key（留空表示沿用已保存的 Key）</label>
+      <input id="quizLlmKey" type="text" placeholder="sk-...">
+      <div class="row" style="margin-top:12px">
+        <button id="saveQuizLlm" class="ghost fixed">保存配置</button>
+        <span id="quizLlmMsg" class="msg"></span>
+      </div>
+    </div>
+  </section>
+
+  <section id="wrong">
+    <div class="card">
+      <h2>错题本</h2>
+      <div class="note">这里只抽你曾经答错的题。答对一次后仍会保留记录，方便反复巩固。</div>
+      <div class="row" style="margin-top:12px">
+        <div><label for="wrongLimit">题数</label><input id="wrongLimit" type="number" value="20" min="1" max="200"></div>
+        <div class="fixed" style="align-self:end"><button id="wrongStart" class="primary">复习错题</button></div>
+        <span id="wrongMsg" class="msg"></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="fixed" style="margin:0; display:flex; align-items:center; gap:6px; color:var(--text)">
+          <input type="checkbox" id="wrongAutoNext" checked style="width:auto"> 答完自动下一题
+        </label>
+        <label class="fixed" style="margin:0; display:flex; align-items:center; gap:6px; color:var(--text)">
+          停留 <input id="wrongAutoDelay" type="number" value="1.5" min="0.3" max="10" step="0.1" style="width:72px"> 秒
+        </label>
+      </div>
+      <div id="wrongArea" style="margin-top:18px; display:none">
+        <div class="quiz-head"><span id="wrongProgress"></span><span id="wrongType"></span></div>
+        <div id="wrongStem" class="stem"></div>
+        <div id="wrongOptions"></div>
+        <div class="row" style="margin-top:16px">
+          <button id="wrongPrev" class="ghost fixed" style="display:none">← 上一题</button>
+          <button id="wrongSubmit" class="primary fixed">提交答案</button>
+          <button id="wrongReveal" class="ghost fixed">查看答案</button>
+          <button id="wrongExplain" class="ghost fixed">AI 解析</button>
+          <button id="wrongNext" class="ghost fixed">下一题 →</button>
+        </div>
+        <div id="wrongFeedback" class="feedback" style="display:none"></div>
+        <div id="wrongExplainBox" class="explain" style="display:none"></div>
+      </div>
+      <div id="wrongEmpty" class="empty" style="display:none">还没有错题记录。</div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, opts);
+  let data;
+  try { data = await res.json(); } catch (e) { data = {ok: false, msg: '返回格式错误'}; }
+  if (!res.ok || data.ok === false) throw new Error(data.msg || ('请求失败 ' + res.status));
+  return data;
+}
+
+function setMsg(el, text, ok = true) {
+  el.textContent = text;
+  el.className = 'msg ' + (ok ? 'ok' : 'bad');
+}
+
+function showTab(name) {
+  $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  $$('main section').forEach(s => s.classList.toggle('active', s.id === name));
+  if (name === 'bank') { loadStats(); loadHistory(); }
+  if (name === 'materials') loadMaterials();
+  if (name === 'crawl' && !$('#courseSelect').value) loadCourses();
+  if (name === 'quiz') { loadQuizCourses(); loadLlmConfig(); }
+}
+
+$$('nav button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+async function loadStatus() {
+  try {
+    const s = await api('/api/status');
+    if (s.connected) {
+      $('#accountBox').style.display = 'block';
+      $('#accountBox').textContent = `已连接：${s.account.name}（${s.account.school || '未知学校'}），课程 ${s.courseCount} 门`;
+      setMsg($('#connectMsg'), '会话有效');
+      loadCourses();
+      loadQuizCourses();
+    }
+  } catch (e) { /* 忽略 */ }
+}
+
+$('#loginBtn').addEventListener('click', async () => {
+  const cookie = $('#cookie').value.trim();
+  setMsg($('#connectMsg'), '正在验证...');
+  try {
+    const r = await api('/api/login', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({cookie})
+    });
+    $('#accountBox').style.display = 'block';
+    $('#accountBox').textContent = `已连接：${r.account.name}（${r.account.school || '未知学校'}），课程 ${r.courseCount} 门`;
+    setMsg($('#connectMsg'), '连接成功');
+    loadCourses();
+    loadQuizCourses();
+  } catch (e) {
+    setMsg($('#connectMsg'), e.message, false);
+  }
+});
+
+$('#logoutBtn').addEventListener('click', async () => {
+  await api('/api/logout', {method: 'POST'});
+  $('#accountBox').style.display = 'none';
+  $('#cookie').value = '';
+  setMsg($('#connectMsg'), '已清除本地会话');
+  $('#courseSelect').innerHTML = '<option value="">请先连接学习通</option>';
+});
+
+async function loadCourses() {
+  try {
+    const r = await api('/api/courses');
+    const sel = $('#courseSelect');
+    sel.innerHTML = '<option value="">请选择课程</option>' +
+      r.courses.map(c => `<option value="${c.courseid}">${c.name}${c.teacher ? ' / ' + c.teacher : ''}</option>`).join('');
+  } catch (e) { setMsg($('#crawlMsg'), e.message, false); }
+}
+
+$('#refreshCourses').addEventListener('click', loadCourses);
+
+$('#courseSelect').addEventListener('change', async (e) => {
+  const id = e.target.value;
+  const box = $('#chapters');
+  if (!id) { box.innerHTML = '<div class="empty">选择课程后加载章节</div>'; return; }
+  box.innerHTML = '<div class="empty">加载中...</div>';
+  try {
+    const r = await api('/api/chapters/' + encodeURIComponent(id));
+    if (!r.chapters.length) { box.innerHTML = '<div class="empty">该课程没有可用章节</div>'; return; }
+    box.innerHTML = r.chapters.map(c =>
+      `<label><input type="checkbox" value="${c.id}"> ${c.label ? c.label + '  ' : ''}${c.name}（任务点 ${c.jobcount}）</label>`
+    ).join('');
+  } catch (err) { box.innerHTML = '<div class="empty">' + err.message + '</div>'; }
+});
+
+$('#crawlBtn').addEventListener('click', async () => {
+  const courseId = $('#courseSelect').value;
+  if (!courseId) { setMsg($('#crawlMsg'), '请先选择课程', false); return; }
+  const chapterIds = $$('#chapters input:checked').map(i => i.value);
+  const sources = $$('#sources input:checked').map(i => i.value);
+  if (!sources.length) { setMsg($('#crawlMsg'), '请至少勾选一个抓取来源', false); return; }
+  const workers = parseInt($('#crawlWorkers').value, 10) || 4;
+  try {
+    await api('/api/crawl/start', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({courseId, chapterIds, sources, workers})
+    });
+    setMsg($('#crawlMsg'), '抓取已启动');
+    $('#crawlBtn').disabled = true;
+    pollCrawl();
+  } catch (e) { setMsg($('#crawlMsg'), e.message, false); }
+});
+
+async function pollCrawl() {
+  const r = await api('/api/crawl/status');
+  const pct = r.total ? Math.round(r.done / r.total * 100) : 0;
+  $('#crawlBar').style.width = pct + '%';
+  $('#crawlLog').textContent = r.logs.join('\n') || '等待任务...';
+  if (r.running) {
+    setTimeout(pollCrawl, 800);
+  } else {
+    $('#crawlBtn').disabled = false;
+    if (r.result) setMsg($('#crawlMsg'), r.result);
+    loadStats();
+    loadQuizCourses();
+  }
+}
+
+async function loadStats() {
+  try {
+    const s = await api('/api/stats');
+    $('#statTotal').textContent = s.total;
+    $('#statAnswer').textContent = s.withAnswer;
+    $('#statDone').textContent = s.done || 0;
+    $('#statWrong').textContent = s.wrong;
+    $('#statMaterials').textContent = s.materials || 0;
+    $('#courseStats').innerHTML = s.byCourse.length
+      ? s.byCourse.map(c => `<li>${c.course}：${c.count} 题</li>`).join('')
+      : '<li class="empty">暂无数据</li>';
+  } catch (e) { /* 忽略 */ }
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
+    {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
+  ));
+}
+
+async function loadHistory() {
+  try {
+    const r = await api('/api/history?limit=50');
+    $('#historyList').innerHTML = r.history.length
+      ? r.history.map(h => `
+        <div class="history-item">
+          <div class="h-top">
+            <span class="tag ${h.correct ? 'done' : ''}">${h.correct ? '答对' : '答错'}</span>
+            <span class="tag">${esc(h.typeLabel)}</span>
+            <span class="tag">${esc(h.course)} / ${esc(h.chapter)}</span>
+          </div>
+          <div class="h-stem">${esc(h.stem)}</div>
+          <div class="h-meta">你的答案：${esc(h.choice)} ｜ 正确答案：${esc(h.answer) || '（未抓取）'} ｜ ${esc(h.reviewed_at)}</div>
+        </div>`).join('')
+      : '<div class="empty">还没有答题记录</div>';
+  } catch (e) { /* 忽略 */ }
+}
+
+$('#clearHistoryBtn').addEventListener('click', async () => {
+  if (!confirm('确定清空所有答题记录吗？题库里的题目不会被删除。')) return;
+  try {
+    await api('/api/history/clear', {method: 'POST'});
+    loadHistory();
+    loadStats();
+  } catch (e) { alert(e.message); }
+});
+
+async function loadLlmConfig() {
+  try {
+    const r = await api('/api/llm/config');
+    $('#quizLlmBase').value = r.base || '';
+    $('#quizLlmModel').value = r.model || '';
+    const tag = $('#quizLlmStatus');
+    tag.textContent = r.configured ? ('已配置' + (r.model ? ' · ' + r.model : '')) : '未配置';
+    tag.className = 'tag' + (r.configured ? ' done' : '');
+  } catch (e) { /* 忽略 */ }
+}
+
+$('#saveQuizLlm').addEventListener('click', async () => {
+  const key = $('#quizLlmKey').value.trim();
+  const keepKey = !key && $('#quizLlmStatus').classList.contains('done');
+  try {
+    const r = await api('/api/llm/config', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        base: $('#quizLlmBase').value.trim(),
+        key, model: $('#quizLlmModel').value.trim(), keepKey
+      })
+    });
+    $('#quizLlmKey').value = '';
+    setMsg($('#quizLlmMsg'), r.configured ? ('配置已保存' + (r.model ? '，模型：' + r.model : '')) : '配置不完整');
+    loadLlmConfig();
+  } catch (e) { setMsg($('#quizLlmMsg'), e.message, false); }
+});
+
+async function loadMaterials() {
+  const s = await api('/api/stats');
+  const sel = $('#materialCourse');
+  const current = sel.value;
+  sel.innerHTML = '<option value="">全部课程</option>' +
+    (s.byCourse || []).map(c => `<option value="${c.course}">${c.course}</option>`).join('');
+  sel.value = current;
+  await refreshMaterials();
+}
+
+async function refreshMaterials() {
+  const course = $('#materialCourse').value;
+  const r = await api('/api/materials?course=' + encodeURIComponent(course));
+  const box = $('#materialList');
+  if (!r.materials.length) {
+    box.innerHTML = '<div class="empty">暂无资料，先去“抓取题目”并勾选“课程资料”</div>';
+    return;
+  }
+  box.innerHTML = '<table style="width:100%;border-collapse:collapse;font-size:13px">' +
+    '<tr><th style="text-align:left;padding:6px;border-bottom:1px solid var(--line)">文件</th>' +
+    '<th style="text-align:left;padding:6px;border-bottom:1px solid var(--line)">课程</th>' +
+    '<th style="text-align:left;padding:6px;border-bottom:1px solid var(--line)">可提取文本</th></tr>' +
+    r.materials.map(m => `<tr><td style="padding:6px;border-bottom:1px solid var(--line)">${m.name}</td>` +
+      `<td style="padding:6px;border-bottom:1px solid var(--line)">${m.course}</td>` +
+      `<td style="padding:6px;border-bottom:1px solid var(--line)">${m.text_len} 字</td></tr>`).join('') +
+    '</table>';
+}
+
+$('#refreshMaterials').addEventListener('click', refreshMaterials);
+$('#materialCourse').addEventListener('change', refreshMaterials);
+
+$('#saveLlm').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/llm/config', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        base: $('#llmBase').value.trim(),
+        key: $('#llmKey').value.trim(),
+        model: $('#llmModel').value.trim()
+      })
+    });
+    setMsg($('#llmMsg'), r.configured ? ('配置已保存，模型：' + (r.model || '默认')) : '配置不完整');
+  } catch (e) { setMsg($('#llmMsg'), e.message, false); }
+});
+
+$('#genFromMaterials').addEventListener('click', async () => {
+  setMsg($('#llmMsg'), '正在从资料生成题目，可能需要几十秒...');
+  try {
+    const r = await api('/api/materials/generate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({course: $('#materialCourse').value})
+    });
+    setMsg($('#llmMsg'), `新增 ${r.saved} 题${r.errors.length ? '，部分失败见控制台' : ''}`);
+    if (r.errors.length) console.warn(r.errors);
+    loadStats();
+  } catch (e) { setMsg($('#llmMsg'), e.message, false); }
+});
+
+$('#clearBtn').addEventListener('click', async () => {
+  if (!confirm('确定清空本地题库和所有答题记录吗？此操作不可撤销。')) return;
+  await api('/api/clear', {method: 'POST'});
+  loadStats();
+  loadQuizCourses();
+});
+
+async function loadQuizCourses() {
+  const s = await api('/api/stats');
+  const sel = $('#quizCourse');
+  const current = sel.value;
+  sel.innerHTML = '<option value="">全部课程</option>' +
+    s.byCourse.map(c => `<option value="${c.course}">${c.course}</option>`).join('');
+  sel.value = current;
+}
+
+function makeQuiz(mode) {
+  return {
+    mode,
+    list: [],
+    idx: 0,
+    prefix: mode === 'wrong' ? 'wrong' : 'quiz',
+    results: {},
+    explains: {},
+    timer: null
+  };
+}
+
+let quizState = makeQuiz('quiz');
+let wrongState = makeQuiz('wrong');
+
+async function startQuiz(mode) {
+  const st = mode === 'wrong' ? wrongState : quizState;
+  const limit = mode === 'wrong' ? $('#wrongLimit').value : $('#quizLimit').value;
+  const params = new URLSearchParams({limit: limit || '20'});
+  if (mode === 'wrong') {
+    params.set('wrongOnly', '1');
+  } else {
+    params.set('course', $('#quizCourse').value);
+    params.set('chapter', $('#quizChapter').value.trim());
+    if ($('#quizUndone').checked) params.set('onlyUndone', '1');
+  }
+  try {
+    const r = await api('/api/questions?' + params.toString());
+    st.list = r.questions;
+    st.idx = 0;
+    st.results = {};
+    st.explains = {};
+    const area = $('#' + st.prefix + 'Area');
+    const empty = $('#' + st.prefix + 'Empty');
+    area.style.display = st.list.length ? 'block' : 'none';
+    empty.style.display = st.list.length ? 'none' : 'block';
+    if (st.list.length) renderQuestion(st);
+    setMsg($('#' + st.prefix + 'Msg'), `已加载 ${st.list.length} 题`);
+  } catch (e) {
+    setMsg($('#' + st.prefix + 'Msg'), e.message, false);
+  }
+}
+
+const TYPE_CN = {single:'单选题', multiple:'多选题', true_false:'判断题', blank:'填空题', short:'简答题'};
+function typeCn(t) { return TYPE_CN[t] || t || '题目'; }
+// 判断题选项 A=正确 B=错误（抓取时常常没有结构化选项）
+function normalizedOptions(q) {
+  const opts = Object.entries(q.options || {});
+  if (opts.length) return opts;
+  if (q.type === 'true_false') return [['A', '正确'], ['B', '错误']];
+  return opts;
+}
+// 把答案字母转成判断题的「正确/错误」文本
+function answerText(q, answer) {
+  if (!answer) return '（未抓取到答案）';
+  if (q.type === 'true_false') {
+    return answer.split('').map(c => c === 'A' ? '正确' : (c === 'B' ? '错误' : c)).join('');
+  }
+  return answer;
+}
+
+function renderQuestion(st) {
+  if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+  const q = st.list[st.idx];
+  const p = st.prefix;
+  $('#' + p + 'Progress').textContent = `第 ${st.idx + 1} / ${st.list.length} 题`;
+  const doneInfo = q.answeredCount ? ` · 已做过 ${q.answeredCount} 次` : ' · 还没做过';
+  $('#' + p + 'Type').textContent = `${typeCn(q.type)} · ${q.course} / ${q.chapter}${doneInfo}`;
+  $('#' + p + 'Stem').textContent = q.stem;
+  // 题干配图（抓取时下载到本地）
+  let imgBox = $('#' + p + 'Images');
+  if (!imgBox) {
+    imgBox = document.createElement('div');
+    imgBox.id = p + 'Images';
+    imgBox.className = 'q-images';
+    $('#' + p + 'Stem').after(imgBox);
+  }
+  const imgs = q.images || [];
+  imgBox.innerHTML = imgs.length
+    ? imgs.map(im => `<figure><img src="/api/image/${encodeURIComponent(im.name || im)}" alt="题目配图" loading="lazy"></figure>`).join('')
+    : '';
+  const isText = q.type === 'blank' || q.type === 'short';
+  if (isText) {
+    // 填空 / 简答：给输入框自己作答
+    $('#' + p + 'Options').innerHTML =
+      `<textarea id="${p}TextAnswer" rows="${q.type === 'short' ? 4 : 2}" placeholder="${q.type === 'blank' ? '填入你的答案（多个空用逗号分隔）' : '输入你的答案'}"></textarea>`;
+  } else {
+    // 判断题固定单选（正确/错误二选一），不做多选
+    const multi = q.type === 'multiple';
+    const inputType = multi ? 'checkbox' : 'radio';
+    const options = normalizedOptions(q);
+    $('#' + p + 'Options').innerHTML = options.length
+      ? options.map(([k, v]) => `<label class="opt"><input type="${inputType}" name="${p}opt" value="${k}"> ${k}. ${v}</label>`).join('')
+      : '<div class="note">该题没有结构化选项，请直接查看答案后自行核对。</div>';
+  }
+  // 上一题 / 下一题：首题无上一题，末题无下一题
+  $('#' + p + 'Prev').style.display = st.idx > 0 ? '' : 'none';
+  $('#' + p + 'Next').style.display = st.idx < st.list.length - 1 ? '' : 'none';
+  // 恢复本题此前的作答状态
+  const saved = st.results[st.idx];
+  if (saved) {
+    const choice = saved.choice || '';
+    if (isText) {
+      const ta = $('#' + p + 'TextAnswer');
+      if (ta) ta.value = choice;
+    } else {
+      $$( `#${p}Options input` ).forEach(i => { if (choice.includes(i.value)) i.checked = true; });
+    }
+    showFeedback(st, saved.data, saved.isAnswer);
+  } else {
+    $('#' + p + 'Feedback').style.display = 'none';
+    $('#' + p + 'Submit').style.display = '';
+    $('#' + p + 'Reveal').style.display = '';
+  }
+  // 恢复 / 清空本题的 AI 解析
+  const ex = st.explains[st.idx];
+  if (ex) renderExplain(st, ex.content, ex.meta);
+  else $('#' + p + 'ExplainBox').style.display = 'none';
+}
+
+function renderExplain(st, content, meta) {
+  const box = $('#' + st.prefix + 'ExplainBox');
+  box.innerHTML = '<div class="explain-head"><b>AI 解析' + (meta ? ' · ' + esc(meta) : '') +
+    '</b><button class="ghost fixed explain-refresh">重新生成</button></div><div class="explain-body">' +
+    esc(content) + '</div>';
+  box.style.display = 'block';
+  const btn = box.querySelector('.explain-refresh');
+  if (btn) btn.addEventListener('click', () => askExplain(st, true));
+}
+
+async function askExplain(st, force) {
+  const idx = st.idx;
+  const q = st.list[idx];
+  const box = $('#' + st.prefix + 'ExplainBox');
+  if (st.timer) { clearTimeout(st.timer); st.timer = null; }  // 防止看解析时自动跳走
+  box.style.display = 'block';
+  box.textContent = '正在生成解析，可能需要十几秒...';
+  try {
+    const r = await api('/api/explain/' + q.id + (force ? '?refresh=1' : ''));
+    st.explains[idx] = {
+      content: r.content,
+      meta: (r.cached ? '已缓存 · ' : '') + (r.model || '')
+    };
+    if (st.idx === idx) renderExplain(st, r.content, st.explains[idx].meta);
+  } catch (e) {
+    if (st.idx === idx) {
+      box.innerHTML = '<div class="explain-head"><b>解析失败</b></div><div>' + esc(e.message) + '</div>';
+    }
+  }
+}
+
+function selectedChoice(st) {
+  const p = st.prefix;
+  const q = st.list[st.idx];
+  if (q.type === 'blank' || q.type === 'short') {
+    const ta = $('#' + p + 'TextAnswer');
+    return ta ? ta.value.trim() : '';
+  }
+  return $$( `#${p}Options input:checked` ).map(i => i.value).sort().join('');
+}
+
+function showFeedback(st, data, isAnswer) {
+  const p = st.prefix;
+  const q = st.list[st.idx];
+  const ans = answerText(q, data.answer);
+  const fb = $('#' + p + 'Feedback');
+  fb.style.display = 'block';
+  if (isAnswer) {
+    fb.className = 'feedback';
+    fb.textContent = `参考答案：${ans}（${data.typeLabel}）`;
+  } else if (data.correct) {
+    fb.className = 'feedback ok';
+    fb.textContent = `答对了。答案是 ${ans}`;
+  } else {
+    fb.className = 'feedback bad';
+    fb.textContent = `答错了。正确答案是 ${ans}`;
+  }
+  $('#' + p + 'Submit').style.display = 'none';
+  $('#' + p + 'Reveal').style.display = 'none';
+  st.results[st.idx] = { data, isAnswer, choice: selectedChoice(st) };
+}
+
+async function submitAnswer(st) {
+  const choice = selectedChoice(st);
+  if (!choice) { alert(st.list[st.idx].type === 'blank' || st.list[st.idx].type === 'short' ? '请先填写答案' : '请先选择答案'); return; }
+  const q = st.list[st.idx];
+  try {
+    const r = await api('/api/check', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id: q.id, choice})
+    });
+    showFeedback(st, r, false);
+    scheduleAutoNext(st);
+  } catch (e) { alert(e.message); }
+}
+
+async function revealAnswer(st) {
+  const q = st.list[st.idx];
+  try {
+    const r = await api('/api/reveal/' + q.id);
+    showFeedback(st, r, true);
+    scheduleAutoNext(st);
+  } catch (e) { alert(e.message); }
+}
+
+function scheduleAutoNext(st) {
+  const box = $('#' + st.prefix + 'AutoNext');
+  if (!box || !box.checked) return;
+  const input = $('#' + st.prefix + 'AutoDelay');
+  const delay = Math.max(0.3, parseFloat(input && input.value) || 1.5);
+  if (st.timer) clearTimeout(st.timer);
+  st.timer = setTimeout(() => { st.timer = null; nextQuestion(st); }, delay * 1000);
+}
+
+function nextQuestion(st) {
+  if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+  if (st.idx >= st.list.length - 1) {
+    $('#' + st.prefix + 'Area').style.display = 'none';
+    setMsg($('#' + st.prefix + 'Msg'), '本轮复习完成');
+    loadStats();
+    return;
+  }
+  st.idx++;
+  renderQuestion(st);
+}
+
+function prevQuestion(st) {
+  if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+  if (st.idx <= 0) return;
+  st.idx--;
+  renderQuestion(st);
+}
+
+$('#quizStart').addEventListener('click', () => startQuiz('quiz'));
+$('#wrongStart').addEventListener('click', () => startQuiz('wrong'));
+
+$('#quizPrev').addEventListener('click', () => prevQuestion(quizState));
+$('#quizSubmit').addEventListener('click', () => submitAnswer(quizState));
+$('#quizReveal').addEventListener('click', () => revealAnswer(quizState));
+$('#quizExplain').addEventListener('click', () => askExplain(quizState, false));
+$('#quizNext').addEventListener('click', () => nextQuestion(quizState));
+
+$('#wrongPrev').addEventListener('click', () => prevQuestion(wrongState));
+$('#wrongSubmit').addEventListener('click', () => submitAnswer(wrongState));
+$('#wrongReveal').addEventListener('click', () => revealAnswer(wrongState));
+$('#wrongExplain').addEventListener('click', () => askExplain(wrongState, false));
+$('#wrongNext').addEventListener('click', () => nextQuestion(wrongState));
+
+// 图片点击放大 / 还原
+document.addEventListener('click', (e) => {
+  if (e.target && e.target.tagName === 'IMG' && e.target.closest('.q-images')) {
+    e.target.classList.toggle('zoomed');
+  }
+});
+
+loadStatus();
+loadStats();
+</script>
+</body>
+</html>
