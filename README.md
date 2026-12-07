@@ -80,7 +80,7 @@ git clone https://github.com/cenxuanshen/xxt-review-agent.git && cd xxt-review-a
 
 启动脚本会自动检查 Python 版本、缺什么依赖装什么，第一次跑可能要一两分钟。成功后浏览器会打开 `http://127.0.0.1:8765`。
 
-> 想给别人一个不用装 Python 的版本？参考下面的「方式一」自己打一个 exe，或者直接看 [Releases](https://github.com/cenxuanshen/xxt-review-agent/releases) 有没有现成的。
+> **不想装 Python？** 直接下载打包好的 Windows 程序：[Releases](https://github.com/cenxuanshen/xxt-review-agent/releases/latest) → `XXT-Review-Agent.exe`，双击即用。
 
 ---
 
