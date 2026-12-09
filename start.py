@@ -24,6 +24,7 @@ DEPS = {
     "pypdf": "pypdf",
     "docx": "python-docx",
     "pptx": "python-pptx",
+    "playwright": "playwright",
 }
 
 

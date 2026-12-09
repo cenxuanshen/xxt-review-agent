@@ -226,6 +226,16 @@
   .stat-link:hover { transform: translateY(-2px); border-color: var(--primary); box-shadow: 0 8px 24px rgba(79,70,229,.14); }
   .stat-link::after { background: linear-gradient(180deg, #f59e0b, #f97316); }
   .stat-link b { color: var(--primary); }
+  .quick-login {
+    border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 14px;
+    background: linear-gradient(180deg, var(--primary-soft), var(--card-2));
+  }
+  .quick-login h3 { margin: 0 0 8px; font-size: 15px; }
+  .quick-login ol { margin: 0; padding-left: 20px; }
+  details.manual-login { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  details.manual-login summary { cursor: pointer; font-size: 14px; color: var(--muted); padding: 6px 0; }
+  details.manual-login[open] summary { color: var(--text); font-weight: 600; }
+  details.manual-login ol { margin-top: 8px; }
   .chapters {
     max-height: 280px; overflow: auto;
     border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px;
@@ -398,16 +408,36 @@
       <div class="note">
         只抓取你本人账号有权查看、且已批阅或可回顾的作业 / 章节测验；不会提交答案，不会抓取正在进行的考试。
       </div>
-      <ol>
-        <li>用 Chrome / Edge 打开 <code>https://i.chaoxing.com</code> 并登录。</li>
-        <li>按 <code>F12</code> 打开开发者工具，切到 <code>Network / 网络</code>，刷新页面。</li>
-        <li>点任意一个请求，在 <code>Headers / 标头</code> 里找到 <code>Request Headers</code> 下的 <code>Cookie</code>，复制整行。</li>
-        <li>粘贴到下面，点击“连接”。也可以装 Cookie-Editor 插件一键复制。</li>
-      </ol>
-      <label for="cookie">Cookie 字符串</label>
-      <textarea id="cookie" placeholder="例如：fid=xxxx; _uid=xxxx; vc3=xxxx; ..."></textarea>
+      <div class="quick-login">
+        <h3>方式一：一键登录（推荐，不用碰 F12）</h3>
+        <ol>
+          <li>点下面的按钮，程序会自动打开一个 <b>Edge 浏览器</b>窗口</li>
+          <li>在弹出的窗口里正常登录学习通（账号密码 / 扫码都行）</li>
+          <li>登录成功后这里会自动连上，<b>什么都不用复制</b></li>
+        </ol>
+        <div class="row" style="margin-top:12px">
+          <button id="captureBtn" class="primary fixed">一键登录学习通</button>
+          <button id="captureCancel" class="ghost fixed" style="display:none">取消</button>
+          <span id="captureMsg" class="msg"></span>
+        </div>
+      </div>
+
+      <details class="manual-login">
+        <summary>方式二：手动粘贴 Cookie（一键登录失败时再用）</summary>
+        <ol>
+          <li>用 Chrome / Edge 打开 <code>https://i.chaoxing.com</code> 并登录。</li>
+          <li>按 <code>F12</code> 打开开发者工具，切到 <code>Network / 网络</code>，刷新页面。</li>
+          <li>点任意一个请求，在 <code>Headers / 标头</code> 里找到 <code>Request Headers</code> 下的 <code>Cookie</code>，复制整行。</li>
+          <li>粘贴到下面，点击“连接”。也可以装 Cookie-Editor 插件一键复制。</li>
+        </ol>
+        <label for="cookie">Cookie 字符串</label>
+        <textarea id="cookie" placeholder="例如：fid=xxxx; _uid=xxxx; vc3=xxxx; ..."></textarea>
+        <div class="row" style="margin-top:14px">
+          <button id="loginBtn" class="primary fixed">连接</button>
+        </div>
+      </details>
+
       <div class="row" style="margin-top:14px">
-        <button id="loginBtn" class="primary fixed">连接</button>
         <button id="logoutBtn" class="ghost fixed">清除登录</button>
         <span id="connectMsg" class="msg"></span>
       </div>
@@ -714,6 +744,49 @@ async function loadStatus() {
     }
   } catch (e) { /* 忽略 */ }
 }
+
+let captureTimer = null;
+function stopCapturePoll() {
+  if (captureTimer) { clearInterval(captureTimer); captureTimer = null; }
+}
+async function pollCaptureStatus() {
+  try {
+    const r = await api('/api/cookie/capture/status');
+    const msg = $('#captureMsg');
+    msg.textContent = r.msg || '';
+    msg.className = 'msg' + (r.status === 'success' ? ' ok'
+      : (r.status === 'failed' || r.status === 'cancelled' ? ' bad' : ''));
+    $('#captureBtn').style.display = r.running ? 'none' : '';
+    $('#captureCancel').style.display = r.running ? '' : 'none';
+    if (r.status === 'success') {
+      stopCapturePoll();
+      await loadStatus();
+      setMsg($('#connectMsg'), '已连接，去「抓取题目」吧', true);
+    } else if (!r.running && r.status !== 'idle') {
+      stopCapturePoll();
+    }
+  } catch (e) { /* 轮询期间网络抖动忽略 */ }
+}
+
+$('#captureBtn').addEventListener('click', async () => {
+  setMsg($('#captureMsg'), '正在启动浏览器...');
+  try {
+    const r = await api('/api/cookie/capture', {method: 'POST'});
+    if (!r.ok) { setMsg($('#captureMsg'), r.msg, false); return; }
+    $('#captureBtn').style.display = 'none';
+    $('#captureCancel').style.display = '';
+    stopCapturePoll();
+    captureTimer = setInterval(pollCaptureStatus, 1000);
+    pollCaptureStatus();
+  } catch (e) {
+    setMsg($('#captureMsg'), e.message, false);
+  }
+});
+
+$('#captureCancel').addEventListener('click', async () => {
+  await api('/api/cookie/capture/cancel', {method: 'POST'});
+  setMsg($('#captureMsg'), '正在取消…');
+});
 
 $('#loginBtn').addEventListener('click', async () => {
   const cookie = $('#cookie').value.trim();
@@ -1390,6 +1463,7 @@ document.addEventListener('click', (e) => {
 
 loadStatus();
 loadStats();
+pollCaptureStatus();
 </script>
 </body>
 </html>

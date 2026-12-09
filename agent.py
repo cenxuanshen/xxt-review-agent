@@ -91,6 +91,14 @@ state = {
     "courses": None,
 }
 
+# 一键登录：浏览器捕获 Cookie 的进度状态
+capture = {
+    "running": False,
+    "status": "idle",      # idle / opening / waiting / success / failed / cancelled
+    "msg": "",
+    "cancel_requested": False,
+}
+
 llm_config = {
     "base": "",
     "key": "",
@@ -1350,6 +1358,123 @@ def api_login():
         return jsonify({"ok": False, "msg": f"连接失败：{e}"}), 400
     state.update({"cookie": cookie, "session": s, "account": account, "courses": courses})
     return jsonify({"ok": True, "account": account, "courseCount": len(courses)})
+
+
+def cookie_capture_worker():
+    """弹出系统浏览器让用户登录，登录后自动收集学习通 Cookie 并连接。"""
+    pw = None
+    browser = None
+    try:
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            capture.update({"status": "failed", "msg": "缺少浏览器组件，请重新下载本程序"})
+            return
+        pw = sync_playwright().start()
+        last_err = None
+        for channel in ("msedge", "chrome"):
+            try:
+                browser = pw.chromium.launch(
+                    channel=channel, headless=False, args=["--no-sandbox"]
+                )
+                break
+            except Exception as e:
+                last_err = e
+        if browser is None:
+            raise RuntimeError(f"找不到 Edge 或 Chrome 浏览器（{last_err}）")
+
+        context = browser.new_context()
+        page = context.new_page()
+        page.goto("https://i.chaoxing.com", timeout=30000)
+        capture.update({
+            "status": "waiting",
+            "msg": "请在弹出的浏览器里登录学习通，登录成功后这里会自动连上",
+        })
+
+        deadline = time.time() + 300  # 5 分钟
+        while time.time() < deadline:
+            if capture["cancel_requested"]:
+                capture.update({"status": "cancelled", "msg": "已取消"})
+                return
+            if not browser.is_connected():
+                capture.update({"status": "cancelled", "msg": "浏览器已关闭"})
+                return
+            try:
+                cookies = context.cookies()
+            except Exception:
+                capture.update({"status": "cancelled", "msg": "浏览器已关闭"})
+                return
+
+            jar = {}
+            for c in cookies:
+                if "chaoxing.com" in (c.get("domain") or ""):
+                    jar[c["name"]] = c["value"]
+            # _uid 是最可靠的登录标志；部分场景只有 fid + vc3
+            if "_uid" in jar or ("fid" in jar and "vc3" in jar):
+                cookie_str = "; ".join(f"{k}={v}" for k, v in jar.items() if v)
+                s = make_session(cookie_str)
+                account = verify_login(s)
+                courses = fetch_courses(s)
+                state.update({
+                    "cookie": cookie_str,
+                    "session": s,
+                    "account": account,
+                    "courses": courses,
+                })
+                capture.update({"status": "success", "msg": "登录成功，已自动连接"})
+                time.sleep(2)  # 留时间让用户看到浏览器里的成功状态
+                return
+            time.sleep(1)
+        else:
+            capture.update({
+                "status": "failed",
+                "msg": "等待超时（5 分钟）。可以重试，或改用手动粘贴 Cookie",
+            })
+    except Exception as e:
+        capture.update({"status": "failed", "msg": f"出错了：{e}"})
+    finally:
+        if browser is not None:
+            try:
+                browser.close()
+            except Exception:
+                pass
+        if pw is not None:
+            try:
+                pw.stop()
+            except Exception:
+                pass
+        capture["running"] = False
+        capture["cancel_requested"] = False
+
+
+@app.route("/api/cookie/capture", methods=["POST"])
+def api_cookie_capture():
+    if capture["running"]:
+        return jsonify({"ok": False, "msg": "已经在等待登录了"})
+    capture.update({
+        "running": True,
+        "status": "opening",
+        "msg": "正在打开浏览器…",
+        "cancel_requested": False,
+    })
+    threading.Thread(target=cookie_capture_worker, daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/cookie/capture/status")
+def api_cookie_capture_status():
+    data = {k: capture[k] for k in ("running", "status", "msg")}
+    if capture["status"] == "success":
+        data["account"] = state["account"]
+        data["courseCount"] = len(state["courses"]) if state["courses"] else 0
+    return jsonify(data)
+
+
+@app.route("/api/cookie/capture/cancel", methods=["POST"])
+def api_cookie_capture_cancel():
+    if capture["running"]:
+        capture.update({"cancel_requested": True, "msg": "正在取消…"})
+    return jsonify({"ok": True})
 
 
 @app.route("/api/logout", methods=["POST"])

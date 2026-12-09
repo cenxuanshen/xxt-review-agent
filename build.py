@@ -71,6 +71,8 @@ def main():
         "--hidden-import", "pypdf",
         "--hidden-import", "docx",
         "--hidden-import", "pptx",
+        # 一键登录要用 Playwright 驱动系统浏览器，驱动文件必须一起打进去
+        "--collect-all", "playwright",
     ]
     for mod in EXCLUDES:
         cmd += ["--exclude-module", mod]
