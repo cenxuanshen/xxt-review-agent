@@ -1550,6 +1550,181 @@ def api_questions():
     return jsonify({"ok": True, "questions": items})
 
 
+# --------------------------- 题库管理（手动编辑） ---------------------------
+
+def _question_row(row):
+    """把 questions 表的一行转成前端可编辑的完整结构。"""
+    return {
+        "id": row["id"],
+        "course": row["course"],
+        "chapter": row["chapter"],
+        "type": row["qtype"],
+        "stem": row["stem"],
+        "options": json.loads(row["options"] or "{}"),
+        "answer": row["answer"],
+        "source": row["source"],
+        "images": json.loads(row["images"] or "[]") if "images" in row.keys() else [],
+        "createdAt": row["created_at"],
+        "answeredCount": row["answered_count"] if "answered_count" in row.keys() else 0,
+    }
+
+
+@app.route("/api/bank/questions")
+def api_bank_questions():
+    """题库浏览：分页 + 搜索 + 筛选（供手动编辑用）。"""
+    page = max(1, int(request.args.get("page", 1)))
+    size = min(100, max(1, int(request.args.get("size", 20))))
+    search = (request.args.get("search") or "").strip()
+    course = (request.args.get("course") or "").strip()
+    qtype = (request.args.get("qtype") or "").strip()
+    no_answer = request.args.get("noAnswer") == "1"
+
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    base = (
+        "FROM questions q WHERE 1=1"
+    )
+    params = []
+    if search:
+        base += " AND (q.stem LIKE ? OR q.options LIKE ? OR q.answer LIKE ?)"
+        kw = f"%{search}%"
+        params += [kw, kw, kw]
+    if course:
+        base += " AND q.course = ?"
+        params.append(course)
+    if qtype:
+        base += " AND q.qtype = ?"
+        params.append(qtype)
+    if no_answer:
+        base += " AND (q.answer IS NULL OR q.answer = '')"
+
+    total = conn.execute("SELECT COUNT(*) " + base, params).fetchone()[0]
+    sql = (
+        "SELECT q.*, (SELECT COUNT(*) FROM reviews r WHERE r.question_id = q.id) AS answered_count "
+        + base + " ORDER BY q.id DESC LIMIT ? OFFSET ?"
+    )
+    rows = conn.execute(sql, params + [size, (page - 1) * size]).fetchall()
+    conn.close()
+    return jsonify({
+        "ok": True,
+        "total": total,
+        "page": page,
+        "size": size,
+        "pages": max(1, (total + size - 1) // size),
+        "questions": [_question_row(r) for r in rows],
+    })
+
+
+def _parse_editable_payload(data, partial=False):
+    """校验并规范化编辑表单，返回可直接写库的字段。"""
+    allowed_types = {"single", "multiple", "true_false", "blank", "short"}
+    fields = {}
+    if not partial or "qtype" in data:
+        qtype = str(data.get("qtype") or "").strip()
+        if qtype not in allowed_types:
+            raise ValueError("题型不合法")
+        fields["qtype"] = qtype
+    if not partial or "stem" in data:
+        stem = str(data.get("stem") or "").strip()
+        if not stem:
+            raise ValueError("题干不能为空")
+        fields["stem"] = stem
+    if not partial or "options" in data:
+        raw = data.get("options") or {}
+        if isinstance(raw, list):
+            raw = {chr(65 + i): str(v).strip() for i, v in enumerate(raw) if str(v).strip()}
+        if not isinstance(raw, dict):
+            raise ValueError("选项格式不合法")
+        options = {}
+        for k, v in raw.items():
+            key = str(k).strip().upper()[:1]
+            val = str(v).strip()
+            if key and val:
+                options[key] = val
+        fields["options"] = json.dumps(options, ensure_ascii=False)
+    if not partial or "answer" in data:
+        fields["answer"] = str(data.get("answer") or "").strip().upper()
+    if "course" in data:
+        fields["course"] = str(data.get("course") or "").strip() or "手动添加"
+    if "chapter" in data:
+        fields["chapter"] = str(data.get("chapter") or "").strip() or "未分类"
+    return fields
+
+
+@app.route("/api/bank/question/<int:qid>")
+def api_bank_get(qid):
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    row = conn.execute(
+        "SELECT q.*, (SELECT COUNT(*) FROM reviews r WHERE r.question_id = q.id) AS answered_count "
+        "FROM questions q WHERE q.id = ?", (qid,)
+    ).fetchone()
+    conn.close()
+    if not row:
+        return jsonify({"ok": False, "msg": "题目不存在"}), 404
+    return jsonify({"ok": True, "question": _question_row(row)})
+
+
+@app.route("/api/bank/question", methods=["POST"])
+def api_bank_add():
+    data = request.get_json() or {}
+    try:
+        f = _parse_editable_payload(data)
+    except ValueError as e:
+        return jsonify({"ok": False, "msg": str(e)}), 400
+    now = datetime.now().isoformat(timespec="seconds")
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.execute(
+        "INSERT INTO questions (course, chapter, qtype, stem, options, answer, source, created_at, images) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]')",
+        (f.get("course", "手动添加"), f.get("chapter", "未分类"), f["qtype"],
+         f["stem"], f["options"], f["answer"], "手动添加", now),
+    )
+    qid = cur.lastrowid
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True, "id": qid})
+
+
+@app.route("/api/bank/question/<int:qid>", methods=["PUT"])
+def api_bank_update(qid):
+    data = request.get_json() or {}
+    try:
+        f = _parse_editable_payload(data, partial=True)
+    except ValueError as e:
+        return jsonify({"ok": False, "msg": str(e)}), 400
+    if not f:
+        return jsonify({"ok": False, "msg": "没有要更新的字段"}), 400
+    conn = sqlite3.connect(DB_PATH)
+    exists = conn.execute("SELECT 1 FROM questions WHERE id = ?", (qid,)).fetchone()
+    if not exists:
+        conn.close()
+        return jsonify({"ok": False, "msg": "题目不存在"}), 404
+    sets = ", ".join(f"{k} = ?" for k in f)
+    conn.execute(f"UPDATE questions SET {sets} WHERE id = ?", list(f.values()) + [qid])
+    # 题干/选项/答案改了，旧解析不再可信，清掉缓存
+    if any(k in f for k in ("stem", "options", "answer")):
+        conn.execute("DELETE FROM explanations WHERE question_id = ?", (qid,))
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/bank/question/<int:qid>", methods=["DELETE"])
+def api_bank_delete(qid):
+    conn = sqlite3.connect(DB_PATH)
+    exists = conn.execute("SELECT 1 FROM questions WHERE id = ?", (qid,)).fetchone()
+    if not exists:
+        conn.close()
+        return jsonify({"ok": False, "msg": "题目不存在"}), 404
+    conn.execute("DELETE FROM questions WHERE id = ?", (qid,))
+    conn.execute("DELETE FROM reviews WHERE question_id = ?", (qid,))
+    conn.execute("DELETE FROM explanations WHERE question_id = ?", (qid,))
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True})
+
+
 @app.route("/api/image/<path:name>")
 def api_image(name):
     from flask import send_from_directory

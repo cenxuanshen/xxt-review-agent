@@ -294,6 +294,43 @@
   .history-item .h-stem { margin: 5px 0 3px; color: var(--text); line-height: 1.55; }
   .history-item .h-meta { color: var(--muted); font-size: 12px; }
 
+  /* 题库管理 */
+  .bank-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .bank-tools input[type=text], .bank-tools select { width: auto; flex: 1; min-width: 130px; }
+  .bank-tools button { flex: 0 0 auto; }
+  .bank-row {
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+    margin-bottom: 8px; background: var(--card-2); transition: border-color .15s ease;
+  }
+  .bank-row:hover { border-color: var(--primary-line); }
+  .bank-row .br-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 5px; }
+  .bank-row .br-stem { font-size: 13.5px; line-height: 1.55; word-break: break-word; }
+  .bank-row .br-answer { color: var(--ok); font-size: 12.5px; margin-top: 4px; }
+  .bank-row .br-answer.none { color: var(--bad); }
+  .bank-row .br-actions { display: flex; gap: 6px; margin-left: auto; }
+  .bank-row .br-actions button { padding: 4px 10px; font-size: 12px; border-radius: 7px; }
+  .pager { display: flex; gap: 8px; align-items: center; justify-content: center; margin-top: 14px; font-size: 13px; color: var(--muted); }
+  .pager button { padding: 5px 12px; font-size: 12px; }
+
+  /* 编辑弹窗 */
+  .modal-mask {
+    position: fixed; inset: 0; background: rgba(12, 14, 30, .55);
+    display: none; align-items: center; justify-content: center; z-index: 50;
+    padding: 20px; backdrop-filter: blur(3px);
+  }
+  .modal-mask.show { display: flex; }
+  .modal {
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    width: min(640px, 100%); max-height: 90vh; overflow: auto;
+    padding: 24px; box-shadow: 0 24px 60px rgba(0, 0, 0, .3);
+  }
+  .modal h3 { margin: 0 0 16px; font-size: 18px; }
+  .modal .opt-editor {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px;
+  }
+  .modal .hint { font-size: 12px; color: var(--muted); margin-top: 5px; }
+  .modal .row-end { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+
   ::selection { background: rgba(99, 102, 241, .22); }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-thumb {
@@ -453,6 +490,31 @@
       </div>
     </div>
     <div class="card">
+      <h2>浏览与编辑题库</h2>
+      <div class="note">抓取的答案不一定准确，也能在这里改：题干、选项、答案、课程章节都可以编辑。改过的题会自动清掉旧的 AI 解析缓存。</div>
+      <div class="bank-tools" style="margin-top:14px">
+        <input id="bankSearch" type="text" placeholder="搜索题干 / 选项 / 答案">
+        <select id="bankCourse"><option value="">全部课程</option></select>
+        <select id="bankType">
+          <option value="">全部题型</option>
+          <option value="single">单选题</option>
+          <option value="multiple">多选题</option>
+          <option value="true_false">判断题</option>
+          <option value="blank">填空题</option>
+          <option value="short">简答题</option>
+        </select>
+        <button id="bankNoAnswer" class="ghost fixed">只看无答案</button>
+        <button id="bankAdd" class="primary fixed">+ 添加题目</button>
+      </div>
+      <div id="bankList"><div class="empty">加载中...</div></div>
+      <div class="pager">
+        <button id="bankPrev" class="ghost">← 上一页</button>
+        <span id="bankPage">—</span>
+        <button id="bankNext" class="ghost">下一页 →</button>
+      </div>
+      <span id="bankMsg" class="msg"></span>
+    </div>
+    <div class="card">
       <h2>导出题库</h2>
       <div class="note">导出全部题目与答案。<b>JSON</b> 是完整备份（可再导入其他工具），<b>CSV</b> 可用 Excel / WPS 打开查看。</div>
       <div class="row" style="margin-top:12px">
@@ -567,6 +629,37 @@
   </section>
 </main>
 
+<div id="editMask" class="modal-mask">
+  <div class="modal">
+    <h3 id="editTitle">编辑题目</h3>
+    <div class="row">
+      <div><label for="editType">题型</label>
+        <select id="editType">
+          <option value="single">单选题</option>
+          <option value="multiple">多选题</option>
+          <option value="true_false">判断题</option>
+          <option value="blank">填空题</option>
+          <option value="short">简答题</option>
+        </select>
+      </div>
+      <div><label for="editCourse">课程</label><input id="editCourse" type="text"></div>
+    </div>
+    <label for="editChapter">章节</label>
+    <input id="editChapter" type="text">
+    <label for="editStem">题干</label>
+    <textarea id="editStem" rows="3"></textarea>
+    <label for="editOptions">选项（每行一个，A/B/C 自动分配；填空/简答可留空）</label>
+    <textarea id="editOptions" class="opt-editor" rows="5" placeholder="A. 选项一&#10;B. 选项二&#10;C. 选项三"></textarea>
+    <label for="editAnswer">答案</label>
+    <input id="editAnswer" type="text" placeholder="单选填 A；多选填 AB；填空/简答填文本；判断题填 A(正确) 或 B(错误)">
+    <div class="hint">判断题答案：A = 正确，B = 错误。多选题答案按字母顺序填，如 AC。</div>
+    <div class="row-end">
+      <button id="editCancel" class="ghost">取消</button>
+      <button id="editSave" class="primary">保存</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -587,7 +680,7 @@ function setMsg(el, text, ok = true) {
 function showTab(name) {
   $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   $$('main section').forEach(s => s.classList.toggle('active', s.id === name));
-  if (name === 'bank') { loadStats(); loadHistory(); }
+  if (name === 'bank') { loadStats(); loadHistory(); loadBank(); }
   if (name === 'materials') loadMaterials();
   if (name === 'crawl' && !$('#courseSelect').value) loadCourses();
   if (name === 'quiz') { loadQuizCourses(); loadLlmConfig(); }
@@ -713,6 +806,156 @@ function esc(s) {
     {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
   ));
 }
+
+/* ---------- 题库浏览与编辑 ---------- */
+const BANK_TYPE_CN = {single:'单选题', multiple:'多选题', true_false:'判断题', blank:'填空题', short:'简答题'};
+let bankState = {page: 1, onlyNoAnswer: false, editing: null};
+
+async function loadBankCourses() {
+  const s = await api('/api/stats');
+  const sel = $('#bankCourse');
+  const current = sel.value;
+  sel.innerHTML = '<option value="">全部课程</option>' +
+    s.byCourse.map(c => `<option value="${esc(c.course)}">${esc(c.course)}</option>`).join('');
+  sel.value = current;
+}
+
+async function loadBank() {
+  const params = new URLSearchParams({
+    page: bankState.page, size: 12,
+    search: $('#bankSearch').value.trim(),
+    course: $('#bankCourse').value,
+    qtype: $('#bankType').value,
+    noAnswer: bankState.onlyNoAnswer ? '1' : '0'
+  });
+  try {
+    const r = await api('/api/bank/questions?' + params.toString());
+    const box = $('#bankList');
+    box.innerHTML = r.questions.length
+      ? r.questions.map(q => {
+          const opts = Object.entries(q.options || {});
+          const preview = opts.length
+            ? opts.slice(0, 4).map(([k, v]) => `${k}. ${v}`).join('  ')
+            : (q.type === 'blank' || q.type === 'short' ? '（文本作答）' : '（无选项）');
+          return `<div class="bank-row">
+            <div class="br-top">
+              <span class="tag">${esc(BANK_TYPE_CN[q.type] || q.type)}</span>
+              <span class="tag">${esc(q.course)} / ${esc(q.chapter)}</span>
+              <span class="tag">ID ${q.id}</span>
+              ${q.answeredCount ? `<span class="tag done">做过 ${q.answeredCount} 次</span>` : ''}
+              <span class="br-actions">
+                <button class="ghost" data-edit="${q.id}">编辑</button>
+                <button class="ghost" data-del="${q.id}">删除</button>
+              </span>
+            </div>
+            <div class="br-stem">${esc(q.stem)}</div>
+            <div class="br-answer ${q.answer ? '' : 'none'}">${q.answer ? '答案：' + esc(q.answer) : '⚠ 无答案'}　·　${esc(preview)}</div>
+          </div>`;
+        }).join('')
+      : '<div class="empty">没有符合条件的题目</div>';
+    $('#bankPage').textContent = `第 ${r.page} / ${r.pages} 页 · 共 ${r.total} 题`;
+    $('#bankPrev').disabled = r.page <= 1;
+    $('#bankNext').disabled = r.page >= r.pages;
+  } catch (e) {
+    $('#bankList').innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+  }
+}
+
+function openEdit(q) {
+  bankState.editing = q ? q.id : null;
+  $('#editTitle').textContent = q ? '编辑题目 #' + q.id : '添加题目';
+  $('#editType').value = q ? q.type : 'single';
+  $('#editCourse').value = q ? q.course : '';
+  $('#editChapter').value = q ? q.chapter : '';
+  $('#editStem').value = q ? q.stem : '';
+  const opts = Object.entries(q && q.options || {}).map(([k, v]) => `${k}. ${v}`).join('\n');
+  $('#editOptions').value = opts;
+  $('#editAnswer').value = q ? q.answer : '';
+  $('#editMask').classList.add('show');
+}
+
+function closeEdit() {
+  $('#editMask').classList.remove('show');
+  bankState.editing = null;
+}
+
+function parseOptions(text) {
+  const out = {};
+  let idx = 0;
+  text.split('\n').forEach(line => {
+    const s = line.trim();
+    if (!s) return;
+    const m = s.match(/^([A-Ha-h])[.、:：]?\s*(.*)$/);
+    const key = m ? m[1].toUpperCase() : String.fromCharCode(65 + idx++);
+    const val = (m ? m[2] : s).trim();
+    if (val) out[key] = val;
+  });
+  return out;
+}
+
+$('#bankSearch').addEventListener('input', () => { bankState.page = 1; loadBank(); });
+$('#bankCourse').addEventListener('change', () => { bankState.page = 1; loadBank(); });
+$('#bankType').addEventListener('change', () => { bankState.page = 1; loadBank(); });
+$('#bankNoAnswer').addEventListener('click', () => {
+  bankState.onlyNoAnswer = !bankState.onlyNoAnswer;
+  $('#bankNoAnswer').classList.toggle('primary', bankState.onlyNoAnswer);
+  $('#bankNoAnswer').classList.toggle('ghost', !bankState.onlyNoAnswer);
+  bankState.page = 1;
+  loadBank();
+});
+$('#bankPrev').addEventListener('click', () => { if (bankState.page > 1) { bankState.page--; loadBank(); } });
+$('#bankNext').addEventListener('click', () => { bankState.page++; loadBank(); });
+$('#bankAdd').addEventListener('click', () => { loadBankCourses().catch(() => {}); openEdit(null); });
+
+$('#bankList').addEventListener('click', async (e) => {
+  const editId = e.target.dataset.edit;
+  const delId = e.target.dataset.del;
+  if (editId) {
+    try {
+      const r = await api('/api/bank/question/' + editId);
+      openEdit(r.question);
+    } catch (err) { alert(err.message); }
+  }
+  if (delId) {
+    if (!confirm('确定删除这道题？它的答题记录和 AI 解析也会一起删除，不可恢复。')) return;
+    try {
+      await api('/api/bank/question/' + delId, {method: 'DELETE'});
+      setMsg($('#bankMsg'), '已删除');
+      loadBank(); loadStats(); loadHistory();
+    } catch (err) { setMsg($('#bankMsg'), err.message, false); }
+  }
+});
+
+$('#editCancel').addEventListener('click', closeEdit);
+$('#editMask').addEventListener('click', (e) => { if (e.target.id === 'editMask') closeEdit(); });
+$('#editSave').addEventListener('click', async () => {
+  const payload = {
+    qtype: $('#editType').value,
+    course: $('#editCourse').value.trim(),
+    chapter: $('#editChapter').value.trim(),
+    stem: $('#editStem').value.trim(),
+    options: parseOptions($('#editOptions').value),
+    answer: $('#editAnswer').value.trim()
+  };
+  if (!payload.stem) { alert('题干不能为空'); return; }
+  try {
+    if (bankState.editing) {
+      await api('/api/bank/question/' + bankState.editing, {
+        method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      setMsg($('#bankMsg'), '已保存修改');
+    } else {
+      await api('/api/bank/question', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      setMsg($('#bankMsg'), '已添加题目');
+    }
+    closeEdit();
+    loadBank(); loadStats();
+  } catch (e) { setMsg($('#bankMsg'), e.message, false); }
+});
 
 async function loadHistory() {
   try {
