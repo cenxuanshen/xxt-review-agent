@@ -11,7 +11,7 @@ import time
 import urllib.parse
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import datetime, timedelta
 from hashlib import md5
 from pathlib import Path
 
@@ -204,17 +204,92 @@ def init_db():
             created_at TEXT NOT NULL
         )
     """)
+    # 间隔重复：每题的熟悉度与下次复习日期
+    spaced_new = conn.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='spaced'"
+    ).fetchone()[0] == 0
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS spaced (
+            question_id INTEGER PRIMARY KEY,
+            level INTEGER NOT NULL DEFAULT 0,
+            due_date TEXT NOT NULL,
+            last_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_qid ON reviews(question_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_spaced_due ON spaced(due_date)")
     conn.commit()
     # 迁移：老库补 images 列
     cols = [r[1] for r in conn.execute("PRAGMA table_info(questions)").fetchall()]
     if "images" not in cols:
         conn.execute("ALTER TABLE questions ADD COLUMN images TEXT NOT NULL DEFAULT '[]'")
+    # 迁移：用已有答题记录初始化复习计划（只在首次建表时做）
+    if spaced_new:
+        today = datetime.now().strftime("%Y-%m-%d")
+        now = datetime.now().isoformat(timespec="seconds")
+        last_rows = conn.execute(
+            "SELECT question_id, correct, reviewed_at FROM reviews "
+            "WHERE id IN (SELECT MAX(id) FROM reviews GROUP BY question_id)"
+        ).fetchall()
+        for qid, correct, reviewed_at in last_rows:
+            # 最后一次答对 → 第 1 级；答错 → 第 0 级；都设为今天到期，立即可复习
+            level = 1 if correct else 0
+            conn.execute(
+                "INSERT OR IGNORE INTO spaced "
+                "(question_id, level, due_date, last_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (qid, level, today, reviewed_at or now, now),
+            )
     conn.commit()
     conn.close()
 
 
 init_db()
+
+# --------------------------- 间隔重复 ---------------------------
+# 索引 = 熟悉度等级。0=答错打回；1~6 依次为连续答对 1~6 次后的间隔（天）
+REVIEW_INTERVALS = [1, 1, 3, 7, 15, 30, 60]
+MASTERED_LEVEL = len(REVIEW_INTERVALS) - 1
+
+
+def today_str():
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def schedule_after_review(conn, qid, correct):
+    """按间隔重复规则更新某题的下次复习日期，返回给前端的展示信息。"""
+    now = datetime.now()
+    row = conn.execute("SELECT level FROM spaced WHERE question_id = ?", (qid,)).fetchone()
+    level = row[0] if row else 0
+    level = min(level + 1, MASTERED_LEVEL) if correct else 0
+    days = REVIEW_INTERVALS[level]
+    due = (now + timedelta(days=days)).strftime("%Y-%m-%d")
+    stamp = now.isoformat(timespec="seconds")
+    conn.execute(
+        "INSERT INTO spaced (question_id, level, due_date, last_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?) "
+        "ON CONFLICT(question_id) DO UPDATE SET "
+        "level=excluded.level, due_date=excluded.due_date, "
+        "last_at=excluded.last_at, updated_at=excluded.updated_at",
+        (qid, level, due, stamp, stamp),
+    )
+    return {
+        "level": level,
+        "dueDate": due,
+        "intervalDays": days,
+        "mastered": level >= MASTERED_LEVEL,
+    }
+
+
+def due_label(sched):
+    """把复习计划翻译成一句人话，用于答题反馈。"""
+    if not sched:
+        return ""
+    days = sched["intervalDays"]
+    if sched["mastered"]:
+        return f"已掌握，{days} 天后再巩固"
+    return f"下次复习：{days} 天后（{sched['dueDate']}）"
+
 
 # 图片存储目录
 IMAGES_DIR = DB_PATH.parent / "images"
@@ -1091,6 +1166,7 @@ def save_questions(course_name, chapter_name, questions, source):
 def clear_all():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("DELETE FROM reviews")
+    conn.execute("DELETE FROM spaced")
     conn.execute("DELETE FROM questions")
     conn.execute("DELETE FROM materials")
     conn.execute("DELETE FROM explanations")
@@ -1101,6 +1177,7 @@ def clear_all():
 def clear_reviews():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("DELETE FROM reviews")
+    conn.execute("DELETE FROM spaced")
     conn.commit()
     conn.close()
 
@@ -1347,6 +1424,17 @@ def api_stats():
     done = conn.execute("SELECT COUNT(DISTINCT question_id) FROM reviews").fetchone()[0]
     wrong = conn.execute("SELECT COUNT(DISTINCT question_id) FROM reviews WHERE correct = 0").fetchone()[0]
     materials = conn.execute("SELECT COUNT(*) FROM materials").fetchone()[0]
+    today = today_str()
+    due = conn.execute(
+        "SELECT COUNT(*) FROM spaced WHERE due_date <= ? AND level < ?",
+        (today, MASTERED_LEVEL),
+    ).fetchone()[0]
+    learning = conn.execute(
+        "SELECT COUNT(*) FROM spaced WHERE level < ?", (MASTERED_LEVEL,)
+    ).fetchone()[0]
+    mastered = conn.execute(
+        "SELECT COUNT(*) FROM spaced WHERE level >= ?", (MASTERED_LEVEL,)
+    ).fetchone()[0]
     by_course = conn.execute(
         "SELECT course, COUNT(*) FROM questions GROUP BY course ORDER BY COUNT(*) DESC"
     ).fetchall()
@@ -1357,6 +1445,10 @@ def api_stats():
         "done": done,
         "wrong": wrong,
         "materials": materials,
+        "due": due,
+        "learning": learning,
+        "mastered": mastered,
+        "today": today,
         "byCourse": [{"course": c, "count": n} for c, n in by_course],
     })
 
@@ -1504,6 +1596,7 @@ def api_questions():
     chapter = request.args.get("chapter", "")
     wrong_only = request.args.get("wrongOnly") == "1"
     only_undone = request.args.get("onlyUndone") == "1"
+    due_only = request.args.get("due") == "1"
     limit = min(int(request.args.get("limit", 30)), 200)
 
     conn = sqlite3.connect(DB_PATH)
@@ -1511,7 +1604,9 @@ def api_questions():
     sql = (
         "SELECT q.*, "
         "(SELECT COUNT(*) FROM reviews r WHERE r.question_id = q.id) AS answered_count, "
-        "(SELECT MAX(r.reviewed_at) FROM reviews r WHERE r.question_id = q.id) AS last_reviewed "
+        "(SELECT MAX(r.reviewed_at) FROM reviews r WHERE r.question_id = q.id) AS last_reviewed, "
+        "(SELECT s.due_date FROM spaced s WHERE s.question_id = q.id) AS due_date, "
+        "(SELECT s.level FROM spaced s WHERE s.question_id = q.id) AS spaced_level "
         "FROM questions q"
     )
     params = []
@@ -1520,6 +1615,12 @@ def api_questions():
         conditions.append("EXISTS (SELECT 1 FROM reviews r WHERE r.question_id = q.id AND r.correct = 0)")
     if only_undone:
         conditions.append("NOT EXISTS (SELECT 1 FROM reviews r WHERE r.question_id = q.id)")
+    if due_only:
+        conditions.append(
+            "EXISTS (SELECT 1 FROM spaced s WHERE s.question_id = q.id "
+            "AND s.due_date <= ? AND s.level < ?)"
+        )
+        params.extend([today_str(), MASTERED_LEVEL])
     if course:
         conditions.append("q.course = ?")
         params.append(course)
@@ -1546,6 +1647,8 @@ def api_questions():
             "images": json.loads(r["images"] or "[]") if "images" in r.keys() else [],
             "answeredCount": r["answered_count"] if "answered_count" in r.keys() else 0,
             "lastReviewed": r["last_reviewed"] if "last_reviewed" in r.keys() else None,
+            "dueDate": r["due_date"] if "due_date" in r.keys() else None,
+            "level": r["spaced_level"] if "spaced_level" in r.keys() else None,
         })
     return jsonify({"ok": True, "questions": items})
 
@@ -1702,9 +1805,10 @@ def api_bank_update(qid):
         return jsonify({"ok": False, "msg": "题目不存在"}), 404
     sets = ", ".join(f"{k} = ?" for k in f)
     conn.execute(f"UPDATE questions SET {sets} WHERE id = ?", list(f.values()) + [qid])
-    # 题干/选项/答案改了，旧解析不再可信，清掉缓存
+    # 题干/选项/答案改了，旧解析和旧复习进度都不再可信
     if any(k in f for k in ("stem", "options", "answer")):
         conn.execute("DELETE FROM explanations WHERE question_id = ?", (qid,))
+        conn.execute("DELETE FROM spaced WHERE question_id = ?", (qid,))
     conn.commit()
     conn.close()
     return jsonify({"ok": True})
@@ -1719,6 +1823,7 @@ def api_bank_delete(qid):
         return jsonify({"ok": False, "msg": "题目不存在"}), 404
     conn.execute("DELETE FROM questions WHERE id = ?", (qid,))
     conn.execute("DELETE FROM reviews WHERE question_id = ?", (qid,))
+    conn.execute("DELETE FROM spaced WHERE question_id = ?", (qid,))
     conn.execute("DELETE FROM explanations WHERE question_id = ?", (qid,))
     conn.commit()
     conn.close()
@@ -1782,13 +1887,16 @@ def api_check():
         "INSERT INTO reviews (question_id, correct, choice, reviewed_at) VALUES (?, ?, ?, ?)",
         (qid, 1 if correct else 0, choice, datetime.now().isoformat(timespec="seconds")),
     )
+    sched = schedule_after_review(conn, qid, correct)
     conn.commit()
     conn.close()
+    sched["reviewLabel"] = due_label(sched)
     return jsonify({
         "ok": True,
         "correct": correct,
         "answer": answer,
         "typeLabel": TYPE_LABELS.get(qtype, "题目"),
+        **sched,
     })
 
 
@@ -1797,13 +1905,19 @@ def api_reveal(qid):
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     row = conn.execute("SELECT answer, qtype FROM questions WHERE id = ?", (qid,)).fetchone()
-    conn.close()
     if row is None:
+        conn.close()
         return jsonify({"ok": False, "msg": "题目不存在"}), 404
+    # 点「查看答案」等同于这次没答对：熟悉度打回 0，明天重新练
+    sched = schedule_after_review(conn, qid, False)
+    conn.commit()
+    conn.close()
+    sched["reviewLabel"] = due_label(sched)
     return jsonify({
         "ok": True,
         "answer": row["answer"] or "（该题未抓取到答案，请自行核对）",
         "typeLabel": TYPE_LABELS.get(row["qtype"], "题目"),
+        **sched,
     })
 
 
