@@ -1,5 +1,6 @@
 import html as html_lib
 import json
+import math
 import os
 import random
 import re
@@ -10,6 +11,7 @@ import threading
 import time
 import urllib.parse
 import webbrowser
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from hashlib import md5
@@ -223,6 +225,20 @@ def init_db():
             due_date TEXT NOT NULL,
             last_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
+        )
+    """)
+    # RAG：题库向量索引（稀疏向量 JSON）+ 索引签名
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS rag_index (
+            question_id INTEGER PRIMARY KEY,
+            vector TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS rag_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
         )
     """)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_qid ON reviews(question_id)")
@@ -1327,6 +1343,384 @@ def crawl_worker(course_id, chapter_ids, sources, workers=4):
         log(crawl["result"])
     finally:
         crawl["running"] = False
+
+
+# --------------------------- RAG：题库向量检索 ---------------------------
+# 零依赖实现：中文字符 unigram+bigram / 英文数字词，TF-IDF 余弦相似度。
+# 向量与 IDF 落 SQLite，签名变化时自动增量重建；无需向量库、无需联网、exe 体积不变。
+
+rag_cache = {
+    "sig": "",
+    "idf": {},
+    "docs": {},
+    "vecs": {},
+    "count": 0,
+    "built_at": "",
+    "error": "",
+}
+rag_lock = threading.RLock()
+RAG_ENGINE = "local-tfidf-char-ngram-v1"
+_RAG_CJK = re.compile(r"[\u4e00-\u9fff]+")
+_RAG_WORD = re.compile(r"[a-zA-Z0-9]+")
+_RAG_STOP_CHARS = set("的了是在和与不有也都很就而及或为对中个我你他这那之其上到说以被把从")
+_RAG_STOP_WORDS = {"the", "and", "for", "with", "that", "this", "from", "are", "not"}
+
+
+def rag_tokens(text):
+    text = html_lib.unescape(str(text or ""))
+    text = re.sub(r"<[^>]+>", " ", text)
+    tokens = []
+    for run in _RAG_CJK.findall(text):
+        clean = [ch for ch in run if ch not in _RAG_STOP_CHARS]
+        tokens.extend(clean)
+        tokens.extend(clean[i] + clean[i + 1] for i in range(len(clean) - 1))
+    for word in _RAG_WORD.findall(text.lower()):
+        if len(word) >= 2 and word not in _RAG_STOP_WORDS:
+            tokens.append(word)
+    return tokens
+
+
+def rag_build_index(force=False):
+    """确保题库向量索引与当前题库一致。返回 (是否重建, 题目数)。"""
+    with rag_lock:
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT q.id, q.course, q.chapter, q.qtype, q.stem, q.options, q.answer, q.source, "
+            "q.images, (SELECT COUNT(*) FROM reviews r WHERE r.question_id = q.id) AS answered_count "
+            "FROM questions q ORDER BY q.id"
+        ).fetchall()
+        sig_src = "|".join(f"{r['id']}:{r['stem']}:{r['options']}:{r['answer']}" for r in rows)
+        sig = md5(sig_src.encode("utf-8", "replace")).hexdigest()
+        if not force and sig == rag_cache["sig"] and rag_cache["vecs"]:
+            conn.close()
+            return False, len(rows)
+
+        docs = {}
+        df = Counter()
+        for r in rows:
+            try:
+                opts = json.loads(r["options"] or "{}")
+            except (ValueError, TypeError):
+                opts = {}
+            text = (r["stem"] or "") + " " + " ".join(str(v) for v in opts.values() if v)
+            tf = Counter(rag_tokens(text))
+            docs[r["id"]] = {"tf": tf, "row": dict(r)}
+            df.update(tf.keys())
+        total = len(rows)
+        idf = {t: math.log((1 + total) / (1 + d)) + 1 for t, d in df.items()}
+        vecs = {}
+        for qid, item in docs.items():
+            vec = {t: (1 + math.log(c)) * idf[t] for t, c in item["tf"].items() if t in idf}
+            norm = math.sqrt(sum(v * v for v in vec.values())) or 1.0
+            vecs[qid] = {t: v / norm for t, v in vec.items()}
+
+        now = datetime.now().isoformat(timespec="seconds")
+        conn.execute("DELETE FROM rag_index")
+        conn.executemany(
+            "INSERT INTO rag_index (question_id, vector, updated_at) VALUES (?, ?, ?)",
+            [(qid, json.dumps(v, ensure_ascii=False), now) for qid, v in vecs.items()],
+        )
+        conn.execute("INSERT OR REPLACE INTO rag_meta (key, value) VALUES ('sig', ?)", (sig,))
+        conn.execute("INSERT OR REPLACE INTO rag_meta (key, value) VALUES ('idf', ?)",
+                     (json.dumps(idf, ensure_ascii=False),))
+        conn.execute("INSERT OR REPLACE INTO rag_meta (key, value) VALUES ('built_at', ?)", (now,))
+        conn.execute("INSERT OR REPLACE INTO rag_meta (key, value) VALUES ('count', ?)", (str(total),))
+        conn.commit()
+        conn.close()
+        rag_cache.update({"sig": sig, "idf": idf, "docs": docs, "vecs": vecs,
+                          "count": total, "built_at": now, "error": ""})
+        return True, total
+
+
+def rag_search(query, limit=20, course="", qtype="", exclude=None):
+    """语义检索：返回 [(score, row_dict), ...]。"""
+    try:
+        rag_build_index()
+    except Exception as e:
+        rag_cache["error"] = str(e)
+        return []
+    tokens = rag_tokens(query)
+    if not tokens or not rag_cache["vecs"]:
+        return []
+    qtf = Counter(tokens)
+    qvec = {t: (1 + math.log(c)) * rag_cache["idf"].get(t, 1.0) for t, c in qtf.items()}
+    norm = math.sqrt(sum(v * v for v in qvec.values())) or 1.0
+    qvec = {t: v / norm for t, v in qvec.items()}
+    exclude = exclude or set()
+    hits = []
+    seen_stems = set()
+    for qid, vec in rag_cache["vecs"].items():
+        if qid in exclude:
+            continue
+        row = rag_cache["docs"][qid]["row"]
+        if course and row["course"] != course:
+            continue
+        if qtype and row["qtype"] != qtype:
+            continue
+        key = re.sub(r"\s+", "", row["stem"] or "")
+        if key in seen_stems:
+            continue
+        score = sum(w * vec.get(t, 0.0) for t, w in qvec.items())
+        if score > 0:
+            seen_stems.add(key)
+            hits.append((score, row))
+    hits.sort(key=lambda x: -x[0])
+    return hits[: max(1, min(int(limit or 20), 200))]
+
+
+def rag_item(score, row):
+    try:
+        options = json.loads(row.get("options") or "{}")
+    except (ValueError, TypeError):
+        options = {}
+    try:
+        images = json.loads(row.get("images") or "[]")
+    except (ValueError, TypeError):
+        images = []
+    return {
+        "id": row["id"],
+        "score": round(score, 4),
+        "course": row["course"],
+        "chapter": row["chapter"],
+        "type": row["qtype"],
+        "stem": row["stem"],
+        "options": options,
+        "answer": row.get("answer") or "",
+        "hasAnswer": bool(row.get("answer")),
+        "source": row["source"],
+        "images": images,
+        "answeredCount": row.get("answered_count") or 0,
+    }
+
+
+@app.route("/api/rag/status")
+def api_rag_status():
+    try:
+        rag_build_index()
+    except Exception as e:
+        rag_cache["error"] = str(e)
+    return jsonify({
+        "ok": True,
+        "engine": RAG_ENGINE,
+        "indexed": len(rag_cache["vecs"]),
+        "total": rag_cache["count"],
+        "builtAt": rag_cache["built_at"],
+        "error": rag_cache["error"],
+        "llmConfigured": bool(llm_config["base"] and llm_config["key"]),
+    })
+
+
+@app.route("/api/rag/rebuild", methods=["POST"])
+def api_rag_rebuild():
+    try:
+        rebuilt, total = rag_build_index(force=True)
+        return jsonify({"ok": True, "rebuilt": rebuilt, "indexed": len(rag_cache["vecs"]), "total": total})
+    except Exception as e:
+        rag_cache["error"] = str(e)
+        return jsonify({"ok": False, "msg": str(e)}), 500
+
+
+@app.route("/api/rag/search")
+def api_rag_search():
+    q = (request.args.get("q") or "").strip()
+    if not q:
+        return jsonify({"ok": True, "results": []})
+    limit = min(int(request.args.get("limit", 20)), 100)
+    course = (request.args.get("course") or "").strip()
+    qtype = (request.args.get("qtype") or "").strip()
+    hits = rag_search(q, limit=limit, course=course, qtype=qtype)
+    return jsonify({"ok": True, "query": q, "count": len(hits),
+                    "results": [rag_item(s, r) for s, r in hits]})
+
+
+@app.route("/api/rag/similar/<int:qid>")
+def api_rag_similar(qid):
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT stem, course, qtype FROM questions WHERE id = ?", (qid,)).fetchone()
+    conn.close()
+    if row is None:
+        return jsonify({"ok": False, "msg": "题目不存在"}), 404
+    hits = rag_search(row["stem"], limit=10, course=row["course"], exclude={qid})
+    return jsonify({"ok": True, "results": [rag_item(s, r) for s, r in hits]})
+
+
+# --------------------------- RAG：Agent 式智能组卷 ---------------------------
+# 让模型以 Function Calling 的形式输出检索计划（多个检索词 + 过滤器），
+# 再对题库做多路召回、去重、难度加权排序，最终生成一份试卷。
+# 未配置大模型时自动降级为本地查询扩展，功能仍可用。
+
+RAG_PLAN_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "build_search_plan",
+        "description": "把复习主题转换成题库检索计划，输出多组检索词和筛选条件",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "queries": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "3~6 组检索词，覆盖主题的核心概念、同义表述和常见考法",
+                },
+                "qtype": {
+                    "type": "string",
+                    "enum": ["", "single", "multiple", "true_false", "blank", "short"],
+                    "description": "题型筛选，留空表示不限",
+                },
+                "difficulty": {
+                    "type": "string",
+                    "enum": ["", "easy", "medium", "hard"],
+                    "description": "难度偏好，留空表示不限",
+                },
+                "reason": {"type": "string", "description": "一句话说明为什么这样拆检索词"},
+            },
+            "required": ["queries"],
+        },
+    },
+}
+
+
+def local_search_plan(topic):
+    """无大模型时的本地查询扩展：原词 + 同义考法 + 拆词。"""
+    topic = (topic or "").strip()
+    queries = []
+    for suffix in ("", " 定义", " 概念", " 特点", " 作用", " 区别"):
+        cand = (topic + suffix).strip()
+        if cand and cand not in queries:
+            queries.append(cand)
+    toks = [t for t in rag_tokens(topic) if len(t) >= 2]
+    for t in toks[:4]:
+        if t not in queries:
+            queries.append(t)
+    return {
+        "queries": queries[:6],
+        "qtype": "",
+        "difficulty": "",
+        "reason": "本地关键词扩展（未配置大模型，使用同义考法与拆词）",
+        "source": "local",
+    }
+
+
+def llm_search_plan(topic, course, count):
+    """调用 OpenAI 兼容 Function Calling，让模型输出检索计划。"""
+    if not llm_config["base"] or not llm_config["key"]:
+        raise ValueError("未配置大模型")
+    url = llm_config["base"] + "/chat/completions"
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + llm_config["key"],
+    }
+    prompt = (
+        f"复习主题：{topic}\n课程：{course or '不限'}\n计划题数：{count}\n"
+        "请调用 build_search_plan 工具，给出覆盖该主题的多路检索词。"
+    )
+    payload = {
+        "model": llm_config["model"] or "gpt-4o-mini",
+        "messages": [
+            {"role": "system", "content": "你是复习规划助手，善于把一个知识点拆成适合题库检索的多个角度。"},
+            {"role": "user", "content": prompt},
+        ],
+        "tools": [RAG_PLAN_TOOL],
+        "tool_choice": {"type": "function", "function": {"name": "build_search_plan"}},
+        "temperature": 0.3,
+    }
+    r = requests.post(url, headers=headers, json=payload, timeout=90)
+    r.raise_for_status()
+    msg = r.json()["choices"][0]["message"]
+    call = (msg.get("tool_calls") or [{}])[0]
+    args = call.get("function", {}).get("arguments") or msg.get("content") or "{}"
+    data = json.loads(args) if isinstance(args, str) else args
+    queries = [str(x).strip() for x in (data.get("queries") or []) if str(x).strip()]
+    if not queries:
+        raise ValueError("模型没有给出检索词")
+    return {
+        "queries": queries[:6],
+        "qtype": (data.get("qtype") or "").strip(),
+        "difficulty": (data.get("difficulty") or "").strip(),
+        "reason": (data.get("reason") or "").strip() or "模型拆解的检索角度",
+        "source": "llm",
+    }
+
+
+def rag_difficulty(row):
+    """本地难度估计：题干长度 + 选项数 + 题型。返回 0 易 / 1 中 / 2 难。"""
+    stem_len = len(row.get("stem") or "")
+    try:
+        opt_count = len(json.loads(row.get("options") or "{}"))
+    except (ValueError, TypeError):
+        opt_count = 0
+    score = 0
+    if stem_len > 90:
+        score += 2
+    elif stem_len > 45:
+        score += 1
+    if row.get("qtype") in ("multiple", "short", "blank"):
+        score += 1
+    if opt_count >= 5:
+        score += 1
+    return 2 if score >= 3 else (1 if score >= 1 else 0)
+
+
+@app.route("/api/rag/paper", methods=["POST"])
+def api_rag_paper():
+    data = request.get_json() or {}
+    topic = (data.get("topic") or "").strip()
+    if not topic:
+        return jsonify({"ok": False, "msg": "请输入复习主题"}), 400
+    course = (data.get("course") or "").strip()
+    count = max(1, min(int(data.get("count") or 10), 50))
+    qtype = (data.get("qtype") or "").strip()
+    difficulty = (data.get("difficulty") or "").strip()
+    avoid_done = bool(data.get("avoidDone"))
+
+    warnings = []
+    try:
+        plan = llm_search_plan(topic, course, count)
+    except Exception as e:
+        warnings.append(f"大模型规划失败，已降级本地扩展：{e}")
+        plan = local_search_plan(topic)
+    if qtype:
+        plan["qtype"] = qtype
+    if difficulty:
+        plan["difficulty"] = difficulty
+
+    # 多路召回：同一题被多个检索词命中时取最高分并加权，避免榜单被单一角度垄断
+    fused = {}
+    for query in plan["queries"]:
+        for score, row in rag_search(query, limit=count * 3, course=course, qtype=plan["qtype"]):
+            qid = row["id"]
+            if avoid_done and row.get("answered_count"):
+                continue
+            prev = fused.get(qid)
+            if prev is None or score > prev[0]:
+                fused[qid] = (score, row)
+    if not fused:
+        return jsonify({"ok": True, "questions": [], "plan": plan,
+                        "warnings": warnings, "msg": "没有找到相关题目"})
+
+    ranked = []
+    for qid, (score, row) in fused.items():
+        d = rag_difficulty(row)
+        want = {"easy": 0, "medium": 1, "hard": 2}.get(plan["difficulty"])
+        adj = score + (0.08 if want is not None and d == want else 0.0)
+        ranked.append((adj, score, d, row))
+    ranked.sort(key=lambda x: -x[0])
+
+    questions = []
+    for adj, score, d, row in ranked[:count]:
+        item = rag_item(score, row)
+        item["difficulty"] = ["easy", "medium", "hard"][d]
+        questions.append(item)
+    return jsonify({
+        "ok": True,
+        "questions": questions,
+        "plan": plan,
+        "warnings": warnings,
+        "count": len(questions),
+        "model": llm_config["model"] if plan["source"] == "llm" else None,
+    })
 
 
 # --------------------------- Web 路由 ---------------------------

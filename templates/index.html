@@ -288,6 +288,11 @@
   }
   .tag.done { background: var(--ok-soft); border-color: var(--ok-line); color: var(--ok); }
   .empty { color: var(--muted); font-size: 14px; padding: 24px 0; text-align: center; }
+  .warn-box { background: var(--warn-soft); border: 1px solid var(--warn-line); color: var(--warn); padding: 10px 12px; border-radius: 10px; font-size: 13px; }
+  .rag-item { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: var(--card-2); }
+  .rag-item .rag-stem { font-size: 14px; color: var(--text); margin: 6px 0; }
+  .rag-item .rag-meta { color: var(--muted); font-size: 12px; }
+  .rag-item .rag-meta b { color: var(--primary); font-weight: 500; }
   .explain {
     margin-top: 12px; padding: 15px 17px;
     border: 1px solid var(--primary-line); border-left: 3px solid var(--primary);
@@ -397,6 +402,7 @@
   <button data-tab="crawl">抓取题目</button>
   <button data-tab="materials">课程资料</button>
   <button data-tab="bank">题库概览</button>
+  <button data-tab="rag">智能组卷</button>
   <button data-tab="quiz">开始复习</button>
   <button data-tab="wrong">错题本</button>
 </nav>
@@ -572,6 +578,56 @@
     </div>
   </section>
 
+  <section id="rag">
+    <div class="card">
+      <h2>Agent 智能组卷</h2>
+      <div class="note">
+        输入一个复习主题，Agent 会把它拆成多路检索词（配置大模型时用 Function Calling 规划，
+        没配置则用本地关键词扩展），再从题库里按语义相似度召回、去重、按难度排序，生成一份试卷。
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div style="flex:2; min-width:240px"><label for="ragTopic">复习主题</label><input id="ragTopic" type="text" placeholder="例如：操作系统的进程调度与死锁"></div>
+        <div><label for="ragCourse">课程</label><select id="ragCourse"><option value="">全部课程</option></select></div>
+        <div><label for="ragCount">题数</label><input id="ragCount" type="number" value="10" min="1" max="50"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div><label for="ragQtype">题型</label><select id="ragQtype">
+          <option value="">不限</option><option value="single">单选题</option><option value="multiple">多选题</option>
+          <option value="true_false">判断题</option><option value="blank">填空题</option><option value="short">简答题</option>
+        </select></div>
+        <div><label for="ragDifficulty">难度偏好</label><select id="ragDifficulty">
+          <option value="">不限</option><option value="easy">偏基础</option><option value="medium">中等</option><option value="hard">偏难</option>
+        </select></div>
+        <div class="fixed" style="align-self:end"><label><input type="checkbox" id="ragAvoidDone" style="width:auto"> 避开做过的题</label></div>
+        <div class="fixed" style="align-self:end"><button id="ragGenerate" class="primary fixed">生成试卷</button></div>
+      </div>
+      <span id="ragMsg" class="msg"></span>
+      <div id="ragPlan" class="note" style="margin-top:10px; display:none"></div>
+      <div id="ragWarnings" class="warn-box" style="margin-top:10px; display:none"></div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between; align-items:center">
+        <h2 style="margin:0">试卷预览</h2>
+        <div class="row" style="gap:8px">
+          <button id="ragStartQuiz" class="primary fixed" style="display:none">用这套题开始复习 →</button>
+          <button id="ragClear" class="ghost fixed">清空</button>
+        </div>
+      </div>
+      <div id="ragList" style="margin-top:12px"><div class="empty">还没有生成试卷</div></div>
+    </div>
+    <div class="card">
+      <h2>语义搜索题库</h2>
+      <div class="note">按意思找题，不是简单匹配关键词。比如搜“计算机怎么保存数据”，也能找到问“文件系统”的题。</div>
+      <div class="row" style="margin-top:12px">
+        <div style="flex:2; min-width:220px"><input id="ragSearchInput" type="text" placeholder="输入一句话或关键词"></div>
+        <div class="fixed"><button id="ragSearchBtn" class="ghost fixed">搜索</button></div>
+      </div>
+      <div id="ragSearchResults" style="margin-top:12px"><div class="empty">输入内容开始搜索</div></div>
+      <div class="note" id="ragIndexInfo" style="margin-top:12px">索引状态加载中…</div>
+      <button id="ragRebuild" class="ghost fixed" style="margin-top:8px">重建索引</button>
+    </div>
+  </section>
+
   <section id="quiz">
     <div class="card">
       <h2>随机抽题考我</h2>
@@ -725,6 +781,7 @@ function showTab(name) {
   $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   $$('main section').forEach(s => s.classList.toggle('active', s.id === name));
   if (name === 'bank') { loadStats(); loadHistory(); loadBank(); }
+  if (name === 'rag') { loadRagStatus(); loadRagCourses(); }
   if (name === 'materials') loadMaterials();
   if (name === 'crawl' && !$('#courseSelect').value) loadCourses();
   if (name === 'quiz') { loadQuizCourses(); loadLlmConfig(); }
@@ -1459,6 +1516,132 @@ document.addEventListener('click', (e) => {
   if (e.target && e.target.tagName === 'IMG' && e.target.closest('.q-images')) {
     e.target.classList.toggle('zoomed');
   }
+});
+
+// ---------------- 智能组卷 / 语义检索 ----------------
+let ragPaper = [];
+
+async function loadRagStatus() {
+  try {
+    const s = await api('/api/rag/status');
+    $('#ragIndexInfo').textContent = `索引：${s.indexed}/${s.total} 题 · 引擎 ${s.engine} · ${s.builtAt || '尚未构建'}` +
+      (s.llmConfigured ? ' · 大模型已配置（Function Calling 规划）' : ' · 未配置大模型（使用本地扩展）');
+  } catch (e) {
+    $('#ragIndexInfo').textContent = '索引状态读取失败：' + e.message;
+  }
+}
+
+async function loadRagCourses() {
+  try {
+    const s = await api('/api/stats');
+    const sel = $('#ragCourse');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">全部课程</option>' +
+      s.byCourse.map(c => `<option value="${esc(c.course)}">${esc(c.course)}</option>`).join('');
+    sel.value = cur;
+  } catch (e) { /* 忽略 */ }
+}
+
+function ragItemHtml(q, withAnswer) {
+  const options = Object.entries(q.options || {});
+  const optHtml = options.length
+    ? `<div class="rag-meta">${options.map(([k, v]) => `${esc(k)}. ${esc(v)}`).join('　')}</div>` : '';
+  const ansHtml = withAnswer && q.hasAnswer ? `<div class="rag-meta">答案：<b>${esc(q.answer)}</b></div>` : '';
+  return `<div class="rag-item">
+    <div class="rag-meta"><b>${typeCn(q.type)}</b> · ${esc(q.course || '未分类')} · ${esc(q.chapter || '')}
+      ${q.score != null ? ` · 相似度 ${(q.score * 100).toFixed(0)}%` : ''}
+      ${q.difficulty ? ` · 难度 ${({easy:'基础', medium:'中等', hard:'较难'})[q.difficulty] || q.difficulty}` : ''}</div>
+    <div class="rag-stem">${esc(q.stem)}</div>${optHtml}${ansHtml}
+  </div>`;
+}
+
+async function generatePaper() {
+  const msg = $('#ragMsg');
+  setMsg(msg, 'Agent 正在规划并组卷…');
+  $('#ragGenerate').disabled = true;
+  try {
+    const r = await api('/api/rag/paper', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        topic: $('#ragTopic').value.trim(),
+        course: $('#ragCourse').value,
+        count: Number($('#ragCount').value || 10),
+        qtype: $('#ragQtype').value,
+        difficulty: $('#ragDifficulty').value,
+        avoidDone: $('#ragAvoidDone').checked,
+      })
+    });
+    ragPaper = r.questions || [];
+    const plan = r.plan || {};
+    const planBox = $('#ragPlan');
+    planBox.style.display = 'block';
+    planBox.innerHTML = `<b>检索计划（${plan.source === 'llm' ? '大模型 Function Calling' : '本地扩展'}）</b>：` +
+      `${(plan.queries || []).map(q => esc(q)).join(' / ')}` +
+      (plan.reason ? `<br>规划说明：${esc(plan.reason)}` : '');
+    const warnBox = $('#ragWarnings');
+    if ((r.warnings || []).length) {
+      warnBox.style.display = 'block';
+      warnBox.textContent = r.warnings.join('；');
+    } else {
+      warnBox.style.display = 'none';
+    }
+    $('#ragList').innerHTML = ragPaper.length
+      ? ragPaper.map(q => ragItemHtml(q, false)).join('')
+      : '<div class="empty">' + esc(r.msg || '没有找到相关题目') + '</div>';
+    $('#ragStartQuiz').style.display = ragPaper.length ? 'inline-block' : 'none';
+    setMsg(msg, `已生成 ${ragPaper.length} 题`);
+  } catch (e) {
+    setMsg(msg, e.message, false);
+  } finally {
+    $('#ragGenerate').disabled = false;
+  }
+}
+
+function startRagQuiz() {
+  if (!ragPaper.length) return;
+  quizState.list = ragPaper;
+  quizState.idx = 0;
+  quizState.results = {};
+  quizState.explains = {};
+  $('#quizArea').style.display = 'block';
+  $('#quizEmpty').style.display = 'none';
+  renderQuestion(quizState);
+  showTab('quiz');
+}
+
+async function doRagSearch() {
+  const q = $('#ragSearchInput').value.trim();
+  if (!q) return;
+  try {
+    const r = await api('/api/rag/search?q=' + encodeURIComponent(q) + '&limit=20');
+    $('#ragSearchResults').innerHTML = r.results.length
+      ? r.results.map(x => ragItemHtml(x, true)).join('')
+      : '<div class="empty">没有找到相关题目</div>';
+  } catch (e) {
+    $('#ragSearchResults').innerHTML = '<div class="empty">搜索失败：' + esc(e.message) + '</div>';
+  }
+}
+
+$('#ragGenerate').addEventListener('click', generatePaper);
+$('#ragStartQuiz').addEventListener('click', startRagQuiz);
+$('#ragSearchBtn').addEventListener('click', doRagSearch);
+$('#ragSearchInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doRagSearch(); });
+$('#ragClear').addEventListener('click', () => {
+  ragPaper = [];
+  $('#ragList').innerHTML = '<div class="empty">还没有生成试卷</div>';
+  $('#ragPlan').style.display = 'none';
+  $('#ragWarnings').style.display = 'none';
+  $('#ragStartQuiz').style.display = 'none';
+  setMsg($('#ragMsg'), '');
+});
+$('#ragRebuild').addEventListener('click', async () => {
+  setMsg($('#ragMsg'), '正在重建索引…');
+  try {
+    const r = await api('/api/rag/rebuild', {method: 'POST'});
+    setMsg($('#ragMsg'), `索引已重建：${r.indexed} 题`);
+    loadRagStatus();
+  } catch (e) { setMsg($('#ragMsg'), e.message, false); }
 });
 
 loadStatus();
